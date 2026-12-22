@@ -1,0 +1,530 @@
+{
+  "version": 1,
+  "cards": [
+    {
+      "id": "hdfc-millennia",
+      "name": "HDFC Millennia",
+      "issuer": "HDFC Bank",
+      "programId": "hdfc-rewards",
+      "annualFeeMinor: 100000,
+      "defaultStatementDay": 5,
+      "defaultDueMode": "days_after_statement",
+      "defaultDueValue": 20,
+      "defaultLimitGroupId": "hdfc",
+      "currency": "INR",
+      "rules": [
+        {
+          "priority": 10,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["groceries", "dining", "entertainment"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": ["pos", "online", "contactless"],
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 500,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": {
+            "group": "hdfc-millennia-bonus",
+            "period": "calendar_month",
+            "unit": "points",
+            "limit_scaled": 100000,
+            "limit_minor": null,
+            "after_cap": "none"
+          },
+          "fees": [
+            {
+              "kind": "surcharge",
+              "rate_bps": 100,
+              "tax_bps": 1800,
+              "waiver": {
+                "min_minor": 50000,
+                "max_minor": null,
+                "cap": {
+                  "period": "calendar_month",
+                  "limit_minor": 50000
+                }
+              }
+            }
+          ]
+        },
+        {
+          "priority": 20,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["fuel"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": ["pos", "online", "contactless"],
+            "region": "domestic",
+            "amount_min_minor": 40000,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 100,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": {
+            "group": "hdfc-fuel",
+            "period": "calendar_month",
+            "unit": "spend",
+            "limit_scaled": null,
+            "limit_minor": 500000,
+            "after_cap": "none"
+          },
+          "fees": []
+        },
+        {
+          "priority": 100,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["other"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": null,
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 100,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "replace_base"
+          },
+          "cap": null,
+          "fees": []
+        }
+      ]
+    },
+    {
+      "id": "icici-amazon-pay",
+      "name": "ICICI Amazon Pay",
+      "issuer": "ICICI Bank",
+      "programId": "icici-rewards",
+      "annualFeeMinor": 0,
+      "defaultStatementDay": 1,
+      "defaultDueMode": "days_after_statement",
+      "defaultDueValue": 18,
+      "defaultLimitGroupId": "icici",
+      "currency": "INR",
+      "rules": [
+        {
+          "priority": 10,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["shopping_online"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": ["amazon"],
+            "channel": ["online"],
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 500,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": {
+            "group": "icici-amazon-bonus",
+            "period": "calendar_month",
+            "unit": "points",
+            "limit_scaled": 50000,
+            "limit_minor": null,
+            "after_cap": "none"
+          },
+          "fees": []
+        },
+        {
+          "priority": 20,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["shopping_online"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": ["online"],
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 200,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": null,
+          "fees": []
+        },
+        {
+          "priority": 100,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["other"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": null,
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 100,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "replace_base"
+          },
+          "cap": null,
+          "fees": []
+        }
+      ]
+    },
+    {
+      "id": "sbi-simplyclick",
+      "name": "SBI SimplyCLICK",
+      "issuer": "SBI Card",
+      "programId": "sbi-rewards",
+      "annualFeeMinor": 49900,
+      "defaultStatementDay": 10,
+      "defaultDueMode": "days_after_statement",
+      "defaultDueValue": 20,
+      "defaultLimitGroupId": "sbi",
+      "currency": "INR",
+      "rules": [
+        {
+          "priority": 10,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["shopping_online", "travel", "dining"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": ["online"],
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 1000,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": {
+            "group": "sbi-online-bonus",
+            "period": "calendar_month",
+            "unit": "points",
+            "limit_scaled": 200000,
+            "limit_minor": null,
+            "after_cap": "none"
+          },
+          "fees": []
+        },
+        {
+          "priority": 20,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["shopping_offline"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": ["pos", "contactless"],
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 200,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": null,
+          "fees": []
+        },
+        {
+          "priority": 100,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["other"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": null,
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 100,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "replace_base"
+          },
+          "cap": null,
+          "fees": []
+        }
+      ]
+    },
+    {
+      "id": "axis-atlas",
+      "name": "Axis Atlas",
+      "issuer": "Axis Bank",
+      "programId": "axis-miles",
+      "annualFeeMinor": 500000,
+      "defaultStatementDay": 15,
+      "defaultDueMode": "days_after_statement",
+      "defaultDueValue": 20,
+      "defaultLimitGroupId": "axis",
+      "currency": "INR",
+      "rules": [
+        {
+          "priority": 10,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["travel", "airlines", "hotels"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": ["online", "pos"],
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 300,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": null,
+          "fees": []
+        },
+        {
+          "priority": 20,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["international"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": null,
+            "region": "international",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 500,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "add_to_base"
+          },
+          "cap": null,
+          "fees": [
+            {
+              "kind": "surcharge",
+              "rate_bps": 350,
+              "tax_bps": 1800,
+              "waiver": null
+            }
+          ]
+        },
+        {
+          "priority": 100,
+          "valid_from": "2024-01-01",
+          "valid_to": null,
+          "match": {
+            "categories": ["other"],
+            "mcc_include": null,
+            "mcc_exclude": null,
+            "merchant_keys": null,
+            "channel": null,
+            "region": "domestic",
+            "amount_min_minor": null,
+            "amount_max_minor": null,
+            "weekdays": null,
+            "date_window": null,
+            "booking_portal": false
+          },
+          "earn": {
+            "kind": "pct_bps",
+            "bps": 200,
+            "units_scaled": null,
+            "block_minor": null,
+            "units_per_block": null,
+            "rounding": null,
+            "tiers": null,
+            "base_block_minor": null,
+            "base_units_per_block": null,
+            "factor_bps": null,
+            "cashback_minor": null,
+            "stack": "replace_base"
+          },
+          "cap": null,
+          "fees": []
+        }
+      ]
+    }
+  ],
+  "limitGroups": [
+    { "issuer": "HDFC Bank", "limitMinor": 10000000, "currency": "INR" },
+    { "issuer": "ICICI Bank", "limitMinor": 8000000, "currency": "INR" },
+    { "issuer": "SBI Card", "limitMinor": 5000000, "currency": "INR" },
+    { "issuer": "Axis Bank", "limitMinor": 12000000, "currency": "INR" }
+  ],
+  "programs": [
+    { "id": "hdfc-rewards", "name": "HDFC Rewards" },
+    { "id": "icici-rewards", "name": "ICICI Rewards" },
+    { "id": "sbi-rewards", "name": "SBI Rewardz" },
+    { "id": "axis-miles", "name": "Axis EDGE Miles" }
+  ]
+}

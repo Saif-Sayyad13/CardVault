@@ -2,6 +2,8 @@
 import type { EarnRule } from './schema'
 import type { DueMode } from './dates'
 
+export type { EarnRule, DueMode }
+
 export type CardStatus = 'active' | 'paused' | 'closed'
 
 export type CardRecord = {
