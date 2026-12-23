@@ -28,6 +28,8 @@ import { requestWriterLock, requestReaderLock, releaseLock, getLockStatus, isWri
 import { isValidPan, extractLast4, sanitizePanInput, validateNoFullPan, maskPan, detectCardBrand } from './guardrail'
 import { loadCatalogIndex, loadCatalogPack, loadAllCatalogPacks, catalogCardToDomain, catalogRuleToDomain } from './catalog-loader'
 import { SCHEMA_V1, snapshotToSql, snapshotFromRows, rowMappers } from './db-schema'
+import { recommend } from '../domain/recommend'
+import type { Query, RecommendationOptions } from '../domain/types'
 import type {
   VaultId,
   VaultMeta,
@@ -237,6 +239,41 @@ export async function saveSnapshot(vaultId: VaultId, passphrase: string): Promis
   await deleteOldSnapshots(vaultId, 10)
 
   return nextGeneration
+}
+
+/** Get a recommendation for a purchase. Runs recommender on main thread with fresh snapshot. */
+export async function getRecommendationForVault(
+  vaultId: VaultId,
+  amountMinor: number,
+  category: string,
+  options: Partial<RecommendationOptions> = {}
+): Promise<{ ranked: Array<{ cardId: string; nickname: string; netValueMinor: number; rewardValueMinor: number; cashbackMinor: number; unitsScaled: number; feesMinor: number; floatDays: number; payBy: string; utilizationBeforeBps: number; utilizationAfterBps: number; capsAfter: Array<{ group: string; period: string; limit: number; used: number; remaining: number; unit: 'points' | 'spend' }>; warnings: string[]; confidence: 'high' | 'medium' | 'low'; trace: unknown[] }>; split?: { parts: Array<{ cardId: string; amountMinor: number }>; totalValueMinor: number; gainVersusBestSingleMinor: number }; skipped: Array<{ cardId: string; nickname: string; reason: string }> } | null> {
+  // Get snapshot from worker
+  const response = await sendToWorker<{ type: 'snapshot'; payload: Snapshot }>({ type: 'snapshot', payload: { vaultId } })
+  const snapshot = response.payload
+
+  const today = new Date().toISOString().slice(0, 10)
+  const query: Query = {
+    amountMinor,
+    currency: 'INR',
+    category,
+    channel: 'pos',
+    region: 'domestic',
+  }
+  const opts: RecommendationOptions = {
+    asOf: today,
+    valuationMode: 'typical',
+    utilSoftBps: 3000,
+    utilHardBps: 8000,
+    minSplitGainMinor: 2000,
+    payByBufferDays: 2,
+    opportunityRateBps: 0,
+    utilPenaltyBps: 50,
+    capDataAgeDays: 0,
+    aggregatorMerchant: false,
+    ...options,
+  }
+  return recommend(snapshot, query, opts)
 }
 
 /** Restore vault to a specific generation. */
