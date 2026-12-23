@@ -234,8 +234,8 @@ export async function deleteOldSnapshots(vaultId: VaultId, keepGenerations: numb
       const keys = (request.result ?? []) as string[]
       // Keys are now in format "vaultId_generation"
       keys.sort((a, b) => {
-        const genA = parseInt(a.split('_')[1], 10)
-        const genB = parseInt(b.split('_')[1], 10)
+        const genA = parseInt(a.split('_')[1]!, 10)
+        const genB = parseInt(b.split('_')[1]!, 10)
         return genB - genA // newest first
       })
       for (let i = keepGenerations; i < keys.length; i++) {
