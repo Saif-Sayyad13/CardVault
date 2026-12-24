@@ -10,6 +10,7 @@ import { PointsScreen } from './ui/PointsScreen'
 import { WalletScreen } from './ui/WalletScreen'
 
 const IDLE_LOCK_MS = 5 * 60 * 1000
+const HIDDEN_LOCK_MS = 30 * 1000
 
 function AppShell() {
   const { lockVault } = useStorage()
@@ -17,6 +18,7 @@ function AppShell() {
   const [vaultHandle, setVaultHandle] = useState<VaultHandle | null>(null)
   const [vaultName, setVaultName] = useState<string | null>(null)
   const [privacyMode, setPrivacyMode] = useState(false)
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null)
 
   const handleUnlock = useCallback((handle: VaultHandle) => {
     setVaultHandle(handle)
@@ -31,24 +33,60 @@ function AppShell() {
   }, [])
 
   useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    void navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        if (reg.waiting) setWaitingWorker(reg.waiting)
+        reg.addEventListener('updatefound', () => {
+          const next = reg.installing
+          if (!next) return
+          next.addEventListener('statechange', () => {
+            if (next.state === 'installed' && navigator.serviceWorker.controller) {
+              setWaitingWorker(next)
+            }
+          })
+        })
+      })
+      .catch(() => {
+        // Ignore registration errors in dev mode
+      })
+  }, [])
+
+  useEffect(() => {
     if (!vaultHandle) return
-    let timer = window.setTimeout(() => {
+    let idleTimer = window.setTimeout(() => {
       void lockVault().then(() => handleLock())
     }, IDLE_LOCK_MS)
+    let hiddenTimer: number | null = null
 
-    const resetTimer = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
+    const resetIdleTimer = () => {
+      window.clearTimeout(idleTimer)
+      idleTimer = window.setTimeout(() => {
         void lockVault().then(() => handleLock())
       }, IDLE_LOCK_MS)
     }
 
-    window.addEventListener('pointerdown', resetTimer)
-    window.addEventListener('keydown', resetTimer)
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        hiddenTimer = window.setTimeout(() => {
+          void lockVault().then(() => handleLock())
+        }, HIDDEN_LOCK_MS)
+      } else if (hiddenTimer !== null) {
+        window.clearTimeout(hiddenTimer)
+        hiddenTimer = null
+      }
+    }
+
+    window.addEventListener('pointerdown', resetIdleTimer)
+    window.addEventListener('keydown', resetIdleTimer)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', resetTimer)
-      window.removeEventListener('keydown', resetTimer)
+      window.clearTimeout(idleTimer)
+      if (hiddenTimer !== null) window.clearTimeout(hiddenTimer)
+      window.removeEventListener('pointerdown', resetIdleTimer)
+      window.removeEventListener('keydown', resetIdleTimer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [vaultHandle, lockVault, handleLock])
 
@@ -125,6 +163,22 @@ function AppShell() {
 
   return (
     <div className="app" data-screen={screen} data-privacy={privacyMode ? 'masked' : 'visible'}>
+      {waitingWorker && (
+        <div className="split-banner" role="status">
+          <span>A verified offline update is staged.</span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              waitingWorker.postMessage({ type: 'APPROVE_UPDATE' })
+              setWaitingWorker(null)
+              window.location.reload()
+            }}
+          >
+            Approve update
+          </button>
+        </div>
+      )}
       {renderScreen()}
       {vaultHandle && (
         <nav className="bottom-tabs" aria-label="Primary navigation">

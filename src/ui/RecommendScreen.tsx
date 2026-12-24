@@ -38,7 +38,14 @@ function localTodayIso(): string {
 export function RecommendScreen({ onBack, privacyMode = false }: RecommendScreenProps) {
   const { vaultHandle, getRecommendation, getEarnRules, logTransaction, isLoading } = useStorage()
   const [amount, setAmount] = useState('')
-  const [category, setCategory] = useState('')
+  const [category, setCategory] = useState(() => {
+    try {
+      return sessionStorage.getItem('cardvault_last_category') || 'groceries'
+    } catch {
+      return 'groceries'
+    }
+  })
+  const [channel, setChannel] = useState<'pos' | 'online'>('pos')
   const [merchant, setMerchant] = useState('')
   const [amountMinorQueried, setAmountMinorQueried] = useState(0)
   const [ranked, setRanked] = useState<Recommendation[]>([])
@@ -62,6 +69,15 @@ export function RecommendScreen({ onBack, privacyMode = false }: RecommendScreen
     }
     void loadCategories()
   }, [getEarnRules])
+
+  const selectCategory = (cat: string) => {
+    setCategory(cat)
+    try {
+      sessionStorage.setItem('cardvault_last_category', cat)
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
@@ -98,7 +114,7 @@ export function RecommendScreen({ onBack, privacyMode = false }: RecommendScreen
       amountMinor: amountMinorQueried,
       category,
       merchantKey: merchant.trim() ? merchant.trim() : null,
-      channel: 'pos',
+      channel,
       region: 'domestic',
     })
     if (ok) {
@@ -155,10 +171,22 @@ export function RecommendScreen({ onBack, privacyMode = false }: RecommendScreen
 
             <div className="form-field">
               <label htmlFor="category">Category</label>
+              <div className="chip-row" role="group" aria-label="Quick category chips">
+                {categories.slice(0, 7).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={category === cat ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                    onClick={() => selectCategory(cat)}
+                  >
+                    {cat.replace(/_/g, ' ')}
+                  </button>
+                ))}
+              </div>
               <select
                 id="category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => selectCategory(e.target.value)}
                 required
                 disabled={isLoading}
               >
@@ -169,6 +197,23 @@ export function RecommendScreen({ onBack, privacyMode = false }: RecommendScreen
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="mode-toggle" role="group" aria-label="Channel">
+              <button
+                type="button"
+                className={channel === 'pos' ? 'active' : ''}
+                onClick={() => setChannel('pos')}
+              >
+                Offline
+              </button>
+              <button
+                type="button"
+                className={channel === 'online' ? 'active' : ''}
+                onClick={() => setChannel('online')}
+              >
+                Online
+              </button>
             </div>
 
             <div className="form-field">

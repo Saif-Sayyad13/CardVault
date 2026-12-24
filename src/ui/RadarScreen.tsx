@@ -11,6 +11,7 @@ interface DueItem {
   nickname: string
   statementDate: string
   dueDate: string
+  payByDate: string
   daysUntilDue: number
   amountDueMinor: number
   payFromLabel: string
@@ -22,7 +23,9 @@ function pad2(n: number): string {
 }
 
 function formatYmd(year: number, monthIndex: number, day: number): string {
-  const dt = new Date(Date.UTC(year, monthIndex, day))
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
+  const clamped = Math.min(Math.max(1, day), lastDay)
+  const dt = new Date(Date.UTC(year, monthIndex, clamped))
   return (
     String(dt.getUTCFullYear()) +
     '-' +
@@ -55,7 +58,10 @@ function daysBetweenYmd(fromYmd: string, toYmd: string): number {
   return Math.round((t2 - t1) / 86400000)
 }
 
-function computeNextDue(card: CardRecord, todayYmd: string): { statementDate: string; dueDate: string } {
+function computeNextDue(
+  card: CardRecord,
+  todayYmd: string
+): { statementDate: string; dueDate: string; payByDate: string } {
   const parts = todayYmd.split('-').map((v) => parseInt(v, 10))
   const y = parts[0] ?? 2026
   const m = (parts[1] ?? 1) - 1
@@ -63,19 +69,20 @@ function computeNextDue(card: CardRecord, todayYmd: string): { statementDate: st
   const due =
     String(card.dueMode) === 'days_after_statement'
       ? addDaysYmd(stmt, card.dueValue)
-      : formatYmd(y, m + 1, Math.min(28, card.dueValue))
+      : formatYmd(y, m + 1, card.dueValue)
   if (daysBetweenYmd(todayYmd, due) >= 0) {
-    return { statementDate: stmt, dueDate: due }
+    return { statementDate: stmt, dueDate: due, payByDate: addDaysYmd(due, -2) }
   }
   const nextStmt = formatYmd(y, m + 1, card.statementDay)
   const nextDue =
     String(card.dueMode) === 'days_after_statement'
       ? addDaysYmd(nextStmt, card.dueValue)
-      : formatYmd(y, m + 2, Math.min(28, card.dueValue))
-  return { statementDate: nextStmt, dueDate: nextDue }
+      : formatYmd(y, m + 2, card.dueValue)
+  return { statementDate: nextStmt, dueDate: nextDue, payByDate: addDaysYmd(nextDue, -2) }
 }
 
 export function buildPrivacySafeIcs(items: DueItem[], includeAmounts = false): string {
+  const crlf = String.fromCharCode(13, 10)
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -83,7 +90,7 @@ export function buildPrivacySafeIcs(items: DueItem[], includeAmounts = false): s
     'CALSCALE:GREGORIAN',
   ]
   for (const item of items) {
-    const compactDate = item.dueDate.replace(/-/g, '')
+    const compactDate = item.payByDate.replace(/-/g, '')
     const summary = includeAmounts
       ? item.nickname + ' pay-by (INR ' + String(Math.round(item.amountDueMinor / 100)) + ')'
       : item.nickname + ' pay-by'
@@ -91,10 +98,19 @@ export function buildPrivacySafeIcs(items: DueItem[], includeAmounts = false): s
     lines.push('UID:' + item.cardId + '-' + compactDate + '@cardvault.local')
     lines.push('DTSTART;VALUE=DATE:' + compactDate)
     lines.push('SUMMARY:' + summary)
+    lines.push('BEGIN:VALARM')
+    lines.push('ACTION:DISPLAY')
+    lines.push('DESCRIPTION:' + summary + ' in 5 days')
+    lines.push('TRIGGER:-P5D')
+    lines.push('END:VALARM')
+    lines.push('BEGIN:VALARM')
+    lines.push('ACTION:DISPLAY')
+    lines.push('DESCRIPTION:' + summary + ' in 2 days')
+    lines.push('TRIGGER:-P2D')
+    lines.push('END:VALARM')
     lines.push('END:VEVENT')
   }
   lines.push('END:VCALENDAR')
-  const crlf = String.fromCharCode(13, 10)
   return lines.join(crlf) + crlf
 }
 
@@ -103,7 +119,9 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [cards, setCards] = useState<CardRecord[]>([])
   const [horizonDays, setHorizonDays] = useState<7 | 14 | 30>(14)
+  const [includeAmounts, setIncludeAmounts] = useState(false)
   const [reconciledIds, setReconciledIds] = useState<Record<string, boolean>>({})
+  const [billedInput, setBilledInput] = useState<Record<string, string>>({})
   const [icsStatus, setIcsStatus] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -122,7 +140,7 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
 
   const items: DueItem[] = cards
     .map((card) => {
-      const { statementDate, dueDate } = computeNextDue(card, todayYmd)
+      const { statementDate, dueDate, payByDate } = computeNextDue(card, todayYmd)
       const spentMinor = (snapshot?.transactions ?? [])
         .filter((t) => t.cardId === card.id)
         .reduce((sum, t) => sum + t.amountMinor, 0)
@@ -131,19 +149,20 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
         nickname: card.nickname,
         statementDate,
         dueDate,
+        payByDate,
         daysUntilDue: daysBetweenYmd(todayYmd, dueDate),
         amountDueMinor: spentMinor,
         payFromLabel: card.issuer + ' Bank',
         reconciled: Boolean(reconciledIds[card.id]),
       }
     })
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+    .sort((a, b) => a.payByDate.localeCompare(b.payByDate))
 
   const inHorizon = items.filter((i) => i.daysUntilDue <= horizonDays)
   const cashNeededMinor = inHorizon.reduce((sum, i) => sum + i.amountDueMinor, 0)
 
   const handleDownloadIcs = () => {
-    const ics = buildPrivacySafeIcs(items, false)
+    const ics = buildPrivacySafeIcs(items, includeAmounts)
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -153,7 +172,9 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
     link.click()
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
-    setIcsStatus('Exported privacy-safe .ics with ' + String(items.length) + ' pay-by date(s).')
+    setIcsStatus(
+      'Exported .ics with -5d and -2d VALARM alerts for ' + String(items.length) + ' card(s).'
+    )
   }
 
   return (
@@ -179,6 +200,15 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
           ))}
         </div>
 
+        <label className="hint">
+          <input
+            type="checkbox"
+            checked={includeAmounts}
+            onChange={(e) => setIncludeAmounts(e.target.checked)}
+          />{' '}
+          Include amounts in .ics export (off by default for privacy)
+        </label>
+
         <article className="stat-card">
           <span className="stat-value">
             {privacyMode ? '₹••••' : '₹' + String(Math.round(cashNeededMinor / 100))}
@@ -193,33 +223,56 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
         )}
 
         <section className="section">
-          <h2>Statement &amp; Due Agenda</h2>
+          <h2>Statement, Pay-By Agenda &amp; Reconciliation</h2>
           {items.length === 0 ? (
             <p>No active cards scheduled yet.</p>
           ) : (
             <ul className="card-list">
-              {items.map((item) => (
-                <li key={item.cardId} className="card-item">
-                  <div className="card-info">
-                    <span className="card-name">{item.nickname}</span>
-                    <span className="card-details">
-                      Stmt {item.statementDate} · Due {item.dueDate} ({item.payFromLabel})
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() =>
-                      setReconciledIds((prev) => ({
-                        ...prev,
-                        [item.cardId]: !prev[item.cardId],
-                      }))
-                    }
-                  >
-                    {item.reconciled ? 'Reconciled' : 'Mark reconciled'}
-                  </button>
-                </li>
-              ))}
+              {items.map((item) => {
+                const billedStr = billedInput[item.cardId] ?? ''
+                const billedMinor =
+                  billedStr.trim().length > 0 ? Math.round(parseFloat(billedStr) * 100) : null
+                const gapMinor =
+                  billedMinor !== null && Number.isFinite(billedMinor)
+                    ? Math.abs(billedMinor - item.amountDueMinor)
+                    : 0
+                return (
+                  <li key={item.cardId} className="card-item detailed">
+                    <div className="card-info">
+                      <span className="card-name">{item.nickname}</span>
+                      <span className="card-details">
+                        Stmt {item.statementDate} · Pay-by {item.payByDate} · Due {item.dueDate} (
+                        {item.payFromLabel})
+                      </span>
+                      <input
+                        type="number"
+                        placeholder="Billed ₹ to reconcile"
+                        value={billedStr}
+                        onChange={(e) =>
+                          setBilledInput((prev) => ({ ...prev, [item.cardId]: e.target.value }))
+                        }
+                      />
+                      {gapMinor > 10000 && (
+                        <span className="error-message">
+                          Possible missing entries (gap ₹{Math.round(gapMinor / 100)})
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        setReconciledIds((prev) => ({
+                          ...prev,
+                          [item.cardId]: !prev[item.cardId],
+                        }))
+                      }
+                    >
+                      {item.reconciled ? 'Reconciled' : 'Mark reconciled'}
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </section>
