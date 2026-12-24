@@ -42,7 +42,6 @@ import type {
 
 // Worker instance
 let worker: Worker | null = null
-let workerReady = false
 const workerMessageHandlers = new Map<string, (response: WorkerResponse) => void>()
 let messageId = 0
 
@@ -67,22 +66,8 @@ export async function initStorage(): Promise<void> {
 
   worker.onerror = (error) => {
     console.error('Storage worker error:', error)
-    workerReady = false
+    worker = null
   }
-
-  // Wait for worker to be ready
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Worker initialization timeout')), 5000)
-    const checkReady = () => {
-      if (workerReady) {
-        clearTimeout(timeout)
-        resolve()
-      } else {
-        setTimeout(checkReady, 50)
-      }
-    }
-    checkReady()
-  })
 }
 
 /** Send a request to the worker and wait for response. */
@@ -111,11 +96,32 @@ async function sendToWorker<T>(request: WorkerRequest): Promise<T> {
   })
 }
 
+
+const sessionKeys = new Map<string, CryptoKey>()
+
+export async function persistVaultState(vaultId: VaultId): Promise<number | null> {
+  const key = sessionKeys.get(vaultId)
+  if (!key) return null
+  const meta = await getVaultMeta(vaultId)
+  if (!meta) return null
+  const response = await sendToWorker<{ type: 'snapshot'; payload: Snapshot }>({ type: 'snapshot', payload: { vaultId } })
+  const nextGeneration = meta.currentGeneration + 1
+  const encryptedSnapshot = await createEncryptedSnapshot(key, response.payload, nextGeneration, vaultId)
+  await putSnapshot(encryptedSnapshot)
+  meta.currentGeneration = nextGeneration
+  meta.currentGenerationIv = encryptedSnapshot.iv
+  meta.updatedAt = Date.now()
+  await updateVaultMeta(meta)
+  await deleteOldSnapshots(vaultId, 3)
+  return nextGeneration
+}
+
 /** Create a new vault with a passphrase. */
 export async function createVault(name: string, passphrase: string): Promise<VaultId> {
   const vaultId = `vault-${randomBytes(8).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '')}` as VaultId
   const salt = randomBytes(ARGON2ID_PARAMS.saltLength)
   const { cryptoKey } = await deriveKey(passphrase, salt)
+  sessionKeys.set(vaultId, cryptoKey)
   const iv = randomBytes(12)
 
   // Create empty snapshot
@@ -163,8 +169,8 @@ export async function openVault(vaultId: VaultId, passphrase: string): Promise<V
   const meta = await getVaultMeta(vaultId)
   if (!meta) throw new Error('Vault not found')
 
-  // Derive key from passphrase
-  const { cryptoKey } = await deriveKey(passphrase, meta.kdfParams.salt)
+  const cryptoKey = sessionKeys.get(vaultId) ?? (await deriveKey(passphrase, meta.kdfParams.salt)).cryptoKey
+  sessionKeys.set(vaultId, cryptoKey)
 
   // Get latest snapshot
   const encryptedSnapshot = await getLatestSnapshot(vaultId)
@@ -177,8 +183,31 @@ export async function openVault(vaultId: VaultId, passphrase: string): Promise<V
   await sendToWorker({ type: 'open', payload: { vaultId, passphrase } })
   await sendToWorker({ type: 'setSnapshot', payload: { vaultId, snapshot } })
 
-  // Acquire writer lock
-  await requestWriterLock(vaultId)
+  // Acquire writer lock without blocking openVault until lock release
+  await new Promise<void>((resolve) => {
+    let settled = false
+    const unsub = onLockChange((status) => {
+      if (!settled && (status === 'writer' || status === 'reader')) {
+        settled = true
+        unsub()
+        resolve()
+      }
+    })
+    void requestWriterLock(vaultId).catch(() => {
+      if (!settled) {
+        settled = true
+        unsub()
+        resolve()
+      }
+    })
+    setTimeout(() => {
+      if (!settled) {
+        settled = true
+        unsub()
+        resolve()
+      }
+    }, 150)
+  })
 
   return {
     vaultId,
@@ -207,6 +236,7 @@ export async function openVault(vaultId: VaultId, passphrase: string): Promise<V
 
 /** Close a vault and release locks. */
 export async function closeVault(vaultId: VaultId): Promise<void> {
+  sessionKeys.delete(vaultId)
   await releaseLock()
   await sendToWorker({ type: 'close', payload: { vaultId } })
 }

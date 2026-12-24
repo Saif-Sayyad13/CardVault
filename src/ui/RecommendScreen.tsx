@@ -1,9 +1,20 @@
 import { useState, useCallback, useEffect, type FormEvent } from 'react'
+import type { Recommendation } from '../domain/types'
 import { useStorage } from './useStorage'
 
 interface RecommendScreenProps {
   onBack: () => void
 }
+
+const DEFAULT_CATEGORIES = [
+  'groceries',
+  'dining',
+  'online_shopping',
+  'travel',
+  'utilities',
+  'fuel',
+  'other',
+]
 
 function formatCurrency(amountMinor: number, currency = 'INR'): string {
   return new Intl.NumberFormat('en-IN', {
@@ -19,35 +30,50 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('')
   const [merchant, setMerchant] = useState('')
-  const [recommendation, setRecommendation] = useState<any>(null)
-  const [categories, setCategories] = useState<string[]>([])
+  const [amountMinorQueried, setAmountMinorQueried] = useState(0)
+  const [topPick, setTopPick] = useState<Recommendation | null>(null)
+  const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES)
   const [error, setError] = useState<string | null>(null)
 
-  // Load categories from earn rules
   useEffect(() => {
     const loadCategories = async () => {
       const rules = await getEarnRules()
-      const cats = new Set<string>()
+      const cats = new Set<string>(DEFAULT_CATEGORIES)
       rules.forEach((rule) => {
-        rule.match.categories?.forEach((c) => cats.add(c))
+        rule.match.categories?.forEach((c) => {
+          if (c !== 'any') cats.add(c)
+        })
       })
       setCategories(Array.from(cats).sort())
     }
-    loadCategories()
+    void loadCategories()
   }, [getEarnRules])
 
-  const handleSubmit = useCallback(async (e: FormEvent) => {
-    e.preventDefault()
-    if (!vaultHandle || !amount || !category) return
+  const handleSubmit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault()
+      if (!vaultHandle || !amount || !category) return
 
-    setError(null)
-    const amountMinor = Math.round(parseFloat(amount) * 100)
-    const result = await getRecommendation(amountMinor, category)
-    setRecommendation(result)
-  }, [vaultHandle, amount, category, getRecommendation])
+      setError(null)
+      const amountMinor = Math.round(parseFloat(amount) * 100)
+      if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
+        setError('Enter a valid positive amount')
+        return
+      }
+      const result = await getRecommendation(amountMinor, category)
+      const best = result?.ranked[0] ?? null
+      if (!best) {
+        setError('No active cards eligible for this purchase. Add an active card first.')
+        return
+      }
+      setAmountMinorQueried(amountMinor)
+      setTopPick(best as Recommendation)
+    },
+    [vaultHandle, amount, category, getRecommendation]
+  )
 
   const handleNewRecommendation = () => {
-    setRecommendation(null)
+    setTopPick(null)
     setAmount('')
     setMerchant('')
   }
@@ -66,7 +92,7 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
       </header>
 
       <main className="screen-content">
-        {!recommendation ? (
+        {!topPick ? (
           <form onSubmit={handleSubmit} className="recommend-form" noValidate>
             <div className="form-field">
               <label htmlFor="amount">Purchase Amount</label>
@@ -99,7 +125,7 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
                 <option value="">Select category</option>
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                    {cat.charAt(0).toUpperCase() + cat.slice(1).replace(/_/g, ' ')}
                   </option>
                 ))}
               </select>
@@ -117,7 +143,11 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
               />
             </div>
 
-            {error && <div className="error-message" role="alert">{error}</div>}
+            {error && (
+              <div className="error-message" role="alert">
+                {error}
+              </div>
+            )}
 
             <button
               type="submit"
@@ -133,24 +163,27 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
               <div className="recommend-badge">Recommended</div>
               <div className="card-main">
                 <div className="card-header">
-                  <span className="card-name">{recommendation.nickname || recommendation.cardId}</span>
+                  <span className="card-name">{topPick.nickname || topPick.cardId}</span>
                   <span className="card-network">
-                    {recommendation.issuer} •••• {recommendation.cardId.slice(-4)}
+                    •••• {topPick.cardId.slice(-4)} · Pay by {topPick.payBy}
                   </span>
                 </div>
                 <div className="card-earn">
                   <span className="earn-rate">
-                    {recommendation.rewardValueMinor > 0
-                      ? `${((recommendation.rewardValueMinor / recommendation.amountMinor) * 100).toFixed(1)}%`
+                    {amountMinorQueried > 0 && topPick.rewardValueMinor > 0
+                      ? ((topPick.rewardValueMinor / amountMinorQueried) * 100).toFixed(1) + '%'
                       : '0%'}
                   </span>
-                  <span className="earn-amount">+{formatCurrency(recommendation.rewardValueMinor)}</span>
+                  <span className="earn-amount">+{formatCurrency(topPick.rewardValueMinor)}</span>
                 </div>
               </div>
               <p className="reasoning">
-                {recommendation.warnings.length > 0
-                  ? recommendation.warnings.join('; ')
-                  : 'Best value for this purchase'}
+                {topPick.warnings.length > 0
+                  ? topPick.warnings.join('; ')
+                  : 'Best net value (' +
+                    formatCurrency(topPick.netValueMinor) +
+                    ') · Confidence: ' +
+                    topPick.confidence}
               </p>
             </article>
 

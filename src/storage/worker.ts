@@ -1,7 +1,8 @@
 // SQLite WASM Web Worker. Runs the database off the main thread.
 // Communicates via postMessage. Pure TypeScript (worker environment).
-import type { WorkerRequest, WorkerResponse, SqliteDatabase, SqliteStatement, Snapshot } from './types'
+import type { WorkerRequest, WorkerResponse, Snapshot } from './types'
 import { SCHEMA_V1, rowMappers } from './db-schema'
+import initSqlJs from 'sql.js'
 
 // Helper type with all possible earn properties as optional for safe property access after kind check
 // Using explicit types instead of conditional types from discriminated union
@@ -20,32 +21,58 @@ type EarnWithAllProps = {
   cashback_minor?: number
 }
 
+// Our minimal interface for the SQLite database in the worker.
+interface SqliteDatabase {
+  exec: (sql: string) => void
+  prepare: (sql: string) => SqliteStatement
+  close: () => void
+}
+
+// Our minimal interface for a prepared statement.
+interface SqliteStatement {
+  bind: (params: readonly (string | number | null | Uint8Array)[]) => SqliteStatement
+  step: () => boolean
+  get: () => readonly (string | number | null)[]
+  getAsObject: () => Record<string, string | number | null>
+  reset: () => void
+  free: () => void
+}
+
+// Wrap sql.js Database to our interface
+function wrapDatabase(db: { exec: (sql: string) => void; prepare: (sql: string) => any; close: () => void }): SqliteDatabase {
+  return {
+    exec: (sql: string) => { db.exec(sql) },
+    prepare: (sql: string) => wrapStatement(db.prepare(sql)),
+    close: () => db.close(),
+  }
+}
+
+// Wrap sql.js Statement to our interface
+function wrapStatement(stmt: { bind: (params: (string | number | Uint8Array | null)[]) => boolean; step: () => boolean; get: () => (string | number | null)[]; getAsObject: () => Record<string, string | number | null>; reset: () => void; free: () => void }): SqliteStatement {
+  return {
+    bind: (params: readonly (string | number | null | Uint8Array)[]) => {
+      stmt.bind(params as (string | number | Uint8Array | null)[])
+      return wrapStatement(stmt)
+    },
+    step: () => stmt.step(),
+    get: () => stmt.get() as readonly (string | number | null)[],
+    getAsObject: () => stmt.getAsObject() as Record<string, string | number | null>,
+    reset: () => stmt.reset(),
+    free: () => stmt.free(),
+  }
+}
+
 // Database instances per vault
 const databases = new Map<string, SqliteDatabase>()
 
-// Initialize SQL.js (loaded via importScripts in the worker HTML)
-let SQL: {
-  new (): SqliteDatabase
-  Function: unknown
-  Statement: unknown
-} | null = null
+// Initialize SQL.js
+let SQL: { Database: new () => any; Statement: new () => any } | null = null
 
-async function initSqlJs(): Promise<void> {
+async function initSqlJsWorker(): Promise<void> {
   if (SQL) return
-
-  // sql.js is loaded via importScripts in the worker bootstrap
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (typeof (self as any).initSqlJs === 'function') {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    SQL = await (self as any).initSqlJs({
-      locateFile: (file: string) => `/sql-wasm/${file}`,
-    })
-  } else if (typeof (self as any).SQL !== 'undefined') {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    SQL = (self as any).SQL
-  } else {
-    throw new Error('sql.js not loaded. Ensure importScripts includes sql-wasm/sql.js')
-  }
+  SQL = await initSqlJs({
+    locateFile: (file: string) => `/sql-wasm/${file}`,
+  })
 }
 
 function getDb(vaultId: string): SqliteDatabase | null {
@@ -54,7 +81,7 @@ function getDb(vaultId: string): SqliteDatabase | null {
 
 function createDb(): SqliteDatabase {
   if (!SQL) throw new Error('SQL not initialized')
-  return new SQL()
+  return wrapDatabase(new SQL.Database())
 }
 
 function execSql(db: SqliteDatabase, sql: string): void {
@@ -67,11 +94,7 @@ function prepareStatement(db: SqliteDatabase, sql: string): SqliteStatement {
 
 function bindParams(stmt: SqliteStatement, params?: readonly (string | number | null | Uint8Array)[]): void {
   if (!params) return
-  for (let i = 0; i < params.length; i++) {
-    const val = params[i]
-    const bindVal = [val] as readonly (string | number | null | Uint8Array)[]
-    stmt.bind(bindVal)
-  }
+  stmt.bind(params)
 }
 
 // Handle a single request
@@ -79,10 +102,8 @@ async function handleRequest(req: WorkerRequest): Promise<WorkerResponse> {
   try {
     switch (req.type) {
       case 'init': {
-        await initSqlJs()
+        await initSqlJsWorker()
         const { vaultId } = req.payload
-        // In a real implementation, we'd derive the key here and decrypt the snapshot
-        // For now, just create the database and initialize schema
         const db = createDb()
         execSql(db, SCHEMA_V1)
         databases.set(vaultId, db)
@@ -90,10 +111,8 @@ async function handleRequest(req: WorkerRequest): Promise<WorkerResponse> {
       }
 
       case 'open': {
-        await initSqlJs()
+        await initSqlJsWorker()
         const { vaultId } = req.payload
-        // Decrypt snapshot from IndexedDB and load into memory
-        // This is handled by the main thread; worker just holds the decrypted DB
         const db = createDb()
         execSql(db, SCHEMA_V1)
         databases.set(vaultId, db)
@@ -119,7 +138,6 @@ async function handleRequest(req: WorkerRequest): Promise<WorkerResponse> {
       }
 
       case 'restore': {
-        // Restore from a specific generation - handled by main thread
         return { type: 'ok' }
       }
 
@@ -229,12 +247,11 @@ function importSnapshot(db: SqliteDatabase, snapshot: Snapshot): void {
         earn_factor_bps, earn_cashback_minor, earn_stack,
         cap_group, cap_period, cap_unit, cap_limit_scaled, cap_limit_minor, cap_after_cap,
         fees, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     const m = rule.match
     const e = rule.earn
     const c = rule.cap
-    // Extract earn fields using helper type for safe property access
     const earnWithProps = e as EarnWithAllProps
     let earnBps: number | null = null
     let earnUnitsScaled: number | null = null
@@ -329,8 +346,17 @@ function queryAll<T>(db: SqliteDatabase, sql: string, mapper: (row: Record<strin
 }
 
 // Worker message handler
-self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+self.onmessage = async (event: MessageEvent<WorkerRequest & { correlationId?: string }>) => {
+  console.log('[Worker] Received message:', event.data.type)
   const req = event.data
+  const correlationId = req.correlationId
   const response = await handleRequest(req)
+  if (correlationId) {
+    (response as WorkerResponse & { correlationId: string }).correlationId = correlationId
+  }
+  console.log('[Worker] Sending response:', response.type)
   self.postMessage(response)
 }
+
+// Log worker startup
+console.log('[Worker] Worker script loaded')

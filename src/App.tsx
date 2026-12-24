@@ -1,11 +1,12 @@
 import { useState, useCallback } from 'react'
 import type { Screen, VaultHandle } from './ui/types'
+import { StorageProvider } from './ui/useStorage'
 import { UnlockScreen } from './ui/UnlockScreen'
 import { DashboardScreen } from './ui/DashboardScreen'
 import { RecommendScreen } from './ui/RecommendScreen'
 import { CardsScreen } from './ui/CardsScreen'
 
-export default function App() {
+function AppShell() {
   const [screen, setScreen] = useState<Screen>('unlock')
   const [vaultHandle, setVaultHandle] = useState<VaultHandle | null>(null)
   const [vaultName, setVaultName] = useState<string | null>(null)
@@ -53,5 +54,13 @@ export default function App() {
     <div className="app" data-screen={screen}>
       {renderScreen()}
     </div>
+  )
+}
+
+export default function App() {
+  return (
+    <StorageProvider>
+      <AppShell />
+    </StorageProvider>
   )
 }

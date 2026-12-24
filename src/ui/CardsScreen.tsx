@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, type FormEvent } from 'react'
-import type { CardRecord, EarnRule, DueMode } from '../storage/types'
+import { useState, useEffect, useCallback, type FormEvent, type CSSProperties } from 'react'
+import type { CardRecord, EarnRule } from '../storage/types'
 import { useStorage } from './useStorage'
-import { isValidPan, detectCardBrand } from '../storage/guardrail'
+import { validateNoFullPan } from '../storage/guardrail'
 
 interface CardsScreenProps {
   onBack: () => void
@@ -19,17 +19,17 @@ function formatCurrency(amountMinor: number): string {
 function getEarnRateDisplay(rule: EarnRule): string {
   switch (rule.earn.kind) {
     case 'pct_bps':
-      return `${rule.earn.bps / 100}%`
+      return String(rule.earn.bps / 100) + '%'
     case 'per_block':
-      return `${rule.earn.units_per_block} pts per ${rule.earn.block_minor / 100}`
+      return String(rule.earn.units_per_block) + ' pts per ' + String(rule.earn.block_minor / 100)
     case 'flat_per_txn':
-      return `${rule.earn.units_scaled} pts/txn`
+      return String(rule.earn.units_scaled) + ' pts/txn'
     case 'slab':
       return 'Tiered'
     case 'multiplier_on_base':
-      return `${rule.earn.factor_bps / 10000}x`
+      return String(rule.earn.factor_bps / 10000) + 'x'
     case 'fixed_cashback':
-      return `₹${rule.earn.cashback_minor / 100}`
+      return '₹' + String(rule.earn.cashback_minor / 100)
     default:
       return 'N/A'
   }
@@ -43,15 +43,15 @@ function getBrandColor(network: string): string {
   const colors: Record<string, string> = {
     visa: '#1A1F71',
     mastercard: '#EB001B',
-    amex: '#006FCF',
+    'american express': '#006FCF',
     rupay: '#E60012',
-    diners: '#0056A3',
+    'diners club': '#0056A3',
     discover: '#FF6000',
     jcb: '#E31837',
     unionpay: '#E60012',
-    unknown: '#666',
+    custom: '#4B5563',
   }
-  return colors[network.toLowerCase()] || '#666'
+  return colors[network.toLowerCase()] || '#4B5563'
 }
 
 export function CardsScreen({ onBack }: CardsScreenProps) {
@@ -62,35 +62,39 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
-  // Form state for adding a card
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    nickname: string
+    issuer: string
+    programId: string
+    last4: string
+    annualFee: string
+    statementDay: number
+    dueMode: CardRecord['dueMode']
+    dueValue: number
+    limitGroupId: string
+    currency: string
+  }>({
     nickname: '',
-    issuer: 'Custom',
-    programId: 'custom',
-    pan: '',
-    annualFee: '',
+    issuer: 'Visa',
+    programId: 'cashback',
+    last4: '',
+    annualFee: '0',
     statementDay: 1,
-    dueMode: 'day_after_statement' as const,
+    dueMode: 'days_after_statement' as CardRecord['dueMode'],
     dueValue: 15,
     limitGroupId: 'default',
     currency: 'INR',
   })
-
-  // Load cards and rules on mount
-  useEffect(() => {
-    const loadData = async () => {
-      const [cardList, ruleList] = await Promise.all([getCards(), getEarnRules()])
-      setCards(cardList)
-      setRules(ruleList)
-    }
-    loadData()
-  }, [getCards, getEarnRules])
 
   const refreshData = useCallback(async () => {
     const [cardList, ruleList] = await Promise.all([getCards(), getEarnRules()])
     setCards(cardList)
     setRules(ruleList)
   }, [getCards, getEarnRules])
+
+  useEffect(() => {
+    void refreshData()
+  }, [refreshData])
 
   const handleAddCard = async (e: FormEvent) => {
     e.preventDefault()
@@ -99,38 +103,54 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
     setError(null)
     setSuccess(null)
 
-    if (!isValidPan(formData.pan)) {
-      setError('Invalid card number (failed Luhn check)')
+    const trimmedNickname = formData.nickname.trim()
+    if (!trimmedNickname) {
+      setError('Card nickname is required')
       return
     }
 
-    const detectedBrand = detectCardBrand(formData.pan)
+    const strippedDigits = formData.last4.replace(/\s+/g, '')
+    const panGuard = validateNoFullPan(trimmedNickname + ' ' + strippedDigits)
+    if (!panGuard.valid) {
+      setError('Full card numbers are never accepted. Enter at most the last 4 digits.')
+      return
+    }
+
+    if (strippedDigits.length > 0 && !/^[0-9]{4}$/.test(strippedDigits)) {
+      setError('Last 4 digits must be empty or exactly 4 digits (0-9).')
+      return
+    }
+
+    const annualFeeMajor = Number(formData.annualFee || '0')
+    const annualFeeMinor =
+      Number.isFinite(annualFeeMajor) && annualFeeMajor >= 0 ? Math.round(annualFeeMajor * 100) : 0
 
     const newCard: Omit<CardRecord, 'id'> = {
-      nickname: formData.nickname,
-      issuer: detectedBrand || formData.issuer,
+      nickname: trimmedNickname,
+      issuer: formData.issuer,
       programId: formData.programId,
       status: 'active',
-      statementDay: formData.statementDay,
-      dueMode: formData.dueMode as DueMode,
-      dueValue: formData.dueValue,
-      annualFeeMinor: formData.annualFee ? Math.round(parseFloat(formData.annualFee) * 100) : 0,
-      limitGroupId: formData.limitGroupId,
+      statementDay: Math.min(28, Math.max(1, formData.statementDay || 1)),
+      dueMode: formData.dueMode as CardRecord['dueMode'],
+      dueValue: Math.min(31, Math.max(1, formData.dueValue || 15)),
+      annualFeeMinor,
+      limitGroupId: formData.limitGroupId.trim() || 'default',
       currency: formData.currency,
     }
 
-    const result = await addCard(newCard)
+    const addOpts = strippedDigits.length === 4 ? { last4: strippedDigits } : undefined
+    const result = await addCard(newCard, addOpts)
     if (result) {
       setSuccess('Card added successfully')
       setShowAddForm(false)
       setFormData({
         nickname: '',
-        issuer: 'Custom',
-        programId: 'custom',
-        pan: '',
-        annualFee: '',
+        issuer: 'Visa',
+        programId: 'cashback',
+        last4: '',
+        annualFee: '0',
         statementDay: 1,
-        dueMode: 'day_after_statement',
+        dueMode: 'days_after_statement' as CardRecord['dueMode'],
         dueValue: 15,
         limitGroupId: 'default',
         currency: 'INR',
@@ -142,7 +162,6 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
   }
 
   const handleRemoveCard = async (cardId: string) => {
-    if (!confirm('Remove this card?')) return
     const result = await removeCard(cardId)
     if (result) {
       setSuccess('Card removed')
@@ -162,24 +181,30 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
         </button>
         <h1>Cards</h1>
         <div className="header-right">
-          <button className="btn btn-primary" onClick={() => setShowAddForm(true)} disabled={isLoading}>
-            Add Card
-          </button>
+          {!showAddForm && (
+            <button className="btn btn-primary" onClick={() => setShowAddForm(true)} disabled={isLoading}>
+              Add Card
+            </button>
+          )}
         </div>
       </header>
 
       <main className="screen-content">
-        {error && <div className="error-message" role="alert">{error}</div>}
-        {success && <div className="success-message" role="status">{success}</div>}
+        {error && (
+          <div className="error-message" role="alert">
+            {error}
+          </div>
+        )}
+        {success && (
+          <div className="success-message" role="status">
+            {success}
+          </div>
+        )}
 
-        {!showAddForm && (
+        {!showAddForm ? (
           <>
             {cards.length === 0 ? (
               <div className="empty-state">
-                <svg className="empty-icon" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <rect x="2" y="4" width="20" height="16" rx="2" />
-                  <path d="M2 8h20M10 12h10M10 16h6" />
-                </svg>
                 <p>No cards yet</p>
                 <button className="btn btn-primary" onClick={() => setShowAddForm(true)}>
                   Add Your First Card
@@ -189,51 +214,48 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
               <ul className="card-list" role="list">
                 {cards.map((card) => {
                   const cardRules = rules.filter((r) => r.card_id === card.id)
+                  const displayLast4 = card.id.slice(-4)
                   return (
                     <li key={card.id} className="card-item detailed">
                       <div className="card-info">
-                        <div className="card-brand" style={{ '--brand-color': getBrandColor(card.issuer) } as React.CSSProperties}>
+                        <div
+                          className="card-brand"
+                          style={{ '--brand-color': getBrandColor(card.issuer) } as CSSProperties}
+                        >
                           {card.issuer.toUpperCase()}
                         </div>
                         <div className="card-details">
                           <span className="card-name">{card.nickname}</span>
-                          <span className="card-meta">•••• {card.id.slice(-4)}</span>
+                          <span className="card-meta">
+                            •••• {displayLast4} · Fee {formatCurrency(card.annualFeeMinor)}
+                          </span>
+                          {cardRules.length > 0 && (
+                            <ul className="rule-pills">
+                              {cardRules.map((r) => (
+                                <li key={r.id}>
+                                  {getEarnRateDisplay(r)} on {getCategoryDisplay(r.match.categories)}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
                       </div>
-                      <div className="card-earn-rules">
-                        {cardRules.map((rule, i) => (
-                          <span key={i} className="earn-badge">
-                            {getEarnRateDisplay(rule)} on {getCategoryDisplay(rule.match.categories)}
-                            {rule.cap && ` (cap: ${rule.cap.period} ${formatCurrency(rule.cap.limit_minor || rule.cap.limit_scaled || 0)})`}
-                          </span>
-                        ))}
-                        {cardRules.length === 0 && (
-                          <span className="earn-badge" style={{ background: 'var(--code-bg)', color: 'var(--muted)' }}>
-                            No earn rules
-                          </span>
-                        )}
-                      </div>
-                      <div className="card-actions">
-                        <button
-                          className="btn btn-ghost btn-sm btn-danger"
-                          onClick={() => handleRemoveCard(card.id)}
-                          disabled={isLoading}
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleRemoveCard(card.id)}
+                        disabled={isLoading}
+                      >
+                        Remove
+                      </button>
                     </li>
                   )
                 })}
               </ul>
             )}
           </>
-        )}
-
-        {showAddForm && (
-          <form onSubmit={handleAddCard} className="add-card-form" noValidate>
-            <h2>Add New Card</h2>
-
+        ) : (
+          <form onSubmit={handleAddCard} className="card-form" noValidate>
             <div className="form-field">
               <label htmlFor="card-nickname">Card Nickname</label>
               <input
@@ -241,26 +263,25 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
                 type="text"
                 value={formData.nickname}
                 onChange={(e) => setFormData({ ...formData, nickname: e.target.value })}
-                placeholder="e.g., HDFC Millennia"
+                placeholder="e.g., SBI Cashback"
                 required
                 autoComplete="off"
               />
             </div>
 
             <div className="form-field">
-              <label htmlFor="card-pan">Card Number (PAN)</label>
+              <label htmlFor="card-last4">Last 4 Digits (optional)</label>
               <input
-                id="card-pan"
+                id="card-last4"
                 type="text"
-                value={formData.pan}
-                onChange={(e) => setFormData({ ...formData, pan: e.target.value })}
-                placeholder="4242 4242 4242 4242"
-                required
-                autoComplete="cc-number"
+                value={formData.last4}
+                onChange={(e) => setFormData({ ...formData, last4: e.target.value })}
+                placeholder="4242"
+                autoComplete="off"
                 inputMode="numeric"
                 maxLength={19}
               />
-              <p className="field-hint">Only last 4 digits stored. Full PAN validated via Luhn then discarded.</p>
+              <p className="field-hint">Never enter a full card number. Optional 4 digits only.</p>
             </div>
 
             <div className="form-field">
@@ -275,9 +296,6 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
                 <option value="American Express">American Express</option>
                 <option value="RuPay">RuPay</option>
                 <option value="Diners Club">Diners Club</option>
-                <option value="Discover">Discover</option>
-                <option value="JCB">JCB</option>
-                <option value="UnionPay">UnionPay</option>
                 <option value="Custom">Custom / Other</option>
               </select>
             </div>
@@ -297,14 +315,16 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
             </div>
 
             <div className="form-field">
-              <label htmlFor="card-statement-day">Statement Day</label>
+              <label htmlFor="card-statement-day">Statement Day (1-28)</label>
               <input
                 id="card-statement-day"
                 type="number"
                 min="1"
                 max="28"
                 value={formData.statementDay}
-                onChange={(e) => setFormData({ ...formData, statementDay: parseInt(e.target.value, 10) })}
+                onChange={(e) =>
+                  setFormData({ ...formData, statementDay: parseInt(e.target.value, 10) || 1 })
+                }
                 inputMode="numeric"
               />
             </div>
@@ -314,11 +334,10 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
               <select
                 id="card-due-mode"
                 value={formData.dueMode}
-                onChange={(e) => setFormData({ ...formData, dueMode: e.target.value as any })}
+                onChange={(e) => setFormData({ ...formData, dueMode: e.target.value as CardRecord['dueMode'] })}
               >
-                <option value="day_after_statement">Days after statement</option>
+                <option value="days_after_statement">Days after statement</option>
                 <option value="fixed_day">Fixed day of month</option>
-                <option value="percent_of_limit">Percent of limit</option>
               </select>
             </div>
 
@@ -330,7 +349,9 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
                 min="1"
                 max="31"
                 value={formData.dueValue}
-                onChange={(e) => setFormData({ ...formData, dueValue: parseInt(e.target.value, 10) })}
+                onChange={(e) =>
+                  setFormData({ ...formData, dueValue: parseInt(e.target.value, 10) || 15 })
+                }
                 inputMode="numeric"
               />
             </div>
