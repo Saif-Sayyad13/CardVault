@@ -316,7 +316,34 @@ function importSnapshot(db: SqliteDatabase, snapshot: Snapshot): void {
     stmt.free()
   }
 
+  db.exec('DELETE FROM merchant_memory')
+  db.exec('DELETE FROM points_ledger')
   for (const adj of snapshot.capAdjustments) {
+    if (adj.capKey.startsWith('mm:')) {
+      const parts = adj.capKey.split(':')
+      const mKey = parts[1] ?? 'unknown'
+      const cat = parts[2] ?? 'other'
+      const mcc = parts[3] && /^[0-9]{4}$/.test(parts[3]) ? parts[3] : null
+      const mmStmt = db.prepare('INSERT OR REPLACE INTO merchant_memory (merchant_key, category, mcc, observed_on, note) VALUES (?, ?, ?, ?, ?)')
+      mmStmt.bind([mKey, cat, mcc, adj.enteredOn, 'synced'])
+      mmStmt.step()
+      mmStmt.free()
+    } else if (adj.capKey.startsWith('pts:')) {
+      const parts = adj.capKey.split(':')
+      const progId = parts[1] ?? 'default'
+      const allowedKinds = new Set(['estimated', 'posted', 'bonus', 'redeemed', 'expired', 'adjustment', 'transfer_in', 'transfer_out'])
+      const rawKind = parts[2] ?? 'adjustment'
+      const kind = allowedKinds.has(rawKind) ? rawKind : 'adjustment'
+      const pStmt = db.prepare('INSERT OR IGNORE INTO programs (id, name, unit, scale, pooled) VALUES (?, ?, ?, ?, ?)')
+      pStmt.bind([progId, progId, 'points', 100, 1])
+      pStmt.step()
+      pStmt.free()
+      const lId = 'led-' + progId + '-' + adj.periodStart + '-' + String(adj.usedScaled)
+      const lStmt = db.prepare('INSERT OR REPLACE INTO points_ledger (id, program_id, card_id, entry_date, kind, units_scaled, expires_on, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      lStmt.bind([lId, progId, null, adj.enteredOn, kind, adj.usedScaled, adj.periodStart || null, 'synced'])
+      lStmt.step()
+      lStmt.free()
+    }
     const stmt = db.prepare(`
       INSERT INTO cap_adjustments (card_id, cap_key, period_start, used_scaled, used_minor, entered_on, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)

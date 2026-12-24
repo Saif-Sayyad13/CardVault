@@ -1,11 +1,11 @@
-const CACHE_NAME = "cardvault-precache-e84258717a22ddd8";
-const BUILD_HASH = "e84258717a22ddd8";
+const CACHE_NAME = "cardvault-precache-231e1bb4aee80fc7";
+const BUILD_HASH = "231e1bb4aee80fc7";
 const PRECACHE_URLS = [
   "/",
   "/assets/argon2-9AMIPUeP.js",
-  "/assets/main-BGd9QKOo.js",
   "/assets/main-CfHBsrtH.css",
-  "/assets/worker-Dh9BxHyM.js",
+  "/assets/main-ZLYYC5GH.js",
+  "/assets/worker-Boc9HMGo.js",
   "/favicon.svg",
   "/icons.svg",
   "/index.html",
