@@ -1,3 +1,4 @@
+import { RadarBillsAndCapPanel } from './RadarBillsAndCapPanel'
 import { useEffect, useState, useCallback } from 'react'
 import type { CardRecord, Snapshot } from '../storage/types'
 import { useStorage } from './useStorage'
@@ -276,6 +277,7 @@ export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
             </ul>
           )}
         </section>
+              <RadarBillsAndCapPanel />
       </main>
     </div>
   )
