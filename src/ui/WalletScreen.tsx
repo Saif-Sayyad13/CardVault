@@ -1,3 +1,4 @@
+import { StorageHealthAndBackupPanel } from './StorageHealthAndBackupPanel'
 import { MerchantMemoryAndTesterPanel } from './MerchantMemoryAndTesterPanel'
 import { CatalogMergePanel } from './CatalogMergePanel'
 import { Ccv1RecoveryPanel } from './Ccv1RecoveryPanel'
@@ -271,6 +272,7 @@ export function WalletScreen({
               <Ccv1RecoveryPanel />
               <CatalogMergePanel />
               <MerchantMemoryAndTesterPanel />
+              <StorageHealthAndBackupPanel />
       </main>
     </div>
   )
