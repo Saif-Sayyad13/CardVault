@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "categories": [
+    "groceries",
+    "dining",
+    "online_shopping",
+    "travel",
+    "utilities",
+    "fuel",
+    "medical",
+    "other"
+  ]
+}

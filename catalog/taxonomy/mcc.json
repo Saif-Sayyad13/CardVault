@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "mappings": {
+    "4511": "travel",
+    "4900": "utilities",
+    "5411": "groceries",
+    "5541": "fuel",
+    "5812": "dining",
+    "5912": "medical"
+  }
+}

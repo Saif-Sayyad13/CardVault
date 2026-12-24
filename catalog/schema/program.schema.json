@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CardVault Program",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "unit",
+    "scale"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "unit": {
+      "enum": [
+        "points",
+        "miles",
+        "cashback",
+        "credit"
+      ]
+    },
+    "scale": {
+      "type": "integer",
+      "const": 100
+    }
+  }
+}

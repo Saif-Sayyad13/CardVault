@@ -468,3 +468,21 @@ export const rowMappers = {
     milliMinorPerUnit: row.milli_minor_per_unit as number,
   }),
 }
+
+
+/** Forward migration v2: full Master Build Spec STRICT tables. */
+export const SPEC_V2_MIGRATION_SQL = [
+  "CREATE TABLE IF NOT EXISTS programs (id TEXT PRIMARY KEY, catalog_id TEXT, name TEXT NOT NULL, unit TEXT NOT NULL CHECK (unit IN ('points','miles','cashback','credit')), scale INTEGER NOT NULL DEFAULT 100, expiry_json TEXT NOT NULL DEFAULT '{}', pooled INTEGER NOT NULL DEFAULT 1) STRICT;",
+  "CREATE TABLE IF NOT EXISTS redemption_options (id TEXT PRIMARY KEY, program_id TEXT NOT NULL REFERENCES programs(id), kind TEXT NOT NULL CHECK (kind IN ('statement_credit','cashback','voucher','merchandise','transfer','travel_portal','emi_offset','other')), label TEXT NOT NULL, units_cost_scaled INTEGER NOT NULL, value_minor INTEGER NOT NULL, fee_minor INTEGER NOT NULL DEFAULT 0, min_units_scaled INTEGER NOT NULL DEFAULT 0, transfer_json TEXT, valid_from TEXT, valid_to TEXT, source_url TEXT, last_verified TEXT) STRICT;",
+  "CREATE TABLE IF NOT EXISTS milestones (id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES cards(id), period TEXT NOT NULL CHECK (period IN ('statement_cycle','calendar_month','quarter','anniversary_year')), spend_target_minor INTEGER NOT NULL, reward_json TEXT NOT NULL, valid_from TEXT NOT NULL, valid_to TEXT) STRICT;",
+  "CREATE TABLE IF NOT EXISTS offers (id TEXT PRIMARY KEY, card_id TEXT REFERENCES cards(id), label TEXT NOT NULL, spec_json TEXT NOT NULL, valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, source_url TEXT) STRICT;",
+  "CREATE TABLE IF NOT EXISTS perks (id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES cards(id), label TEXT NOT NULL, period TEXT NOT NULL CHECK (period IN ('calendar_month','quarter','anniversary_year','lifetime')), allowance INTEGER NOT NULL) STRICT;",
+  "CREATE TABLE IF NOT EXISTS perk_uses (id TEXT PRIMARY KEY, perk_id TEXT NOT NULL REFERENCES perks(id), used_on TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1) STRICT;",
+  "CREATE TABLE IF NOT EXISTS statements (id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES cards(id), cycle_start TEXT NOT NULL, cycle_end TEXT NOT NULL, generated_on TEXT NOT NULL, due_on TEXT NOT NULL, billed_minor INTEGER NOT NULL, min_due_minor INTEGER, paid_minor INTEGER NOT NULL DEFAULT 0, paid_on TEXT, units_posted_scaled INTEGER, reconciled_at TEXT, UNIQUE (card_id, cycle_end)) STRICT;",
+  "CREATE TABLE IF NOT EXISTS points_ledger (id TEXT PRIMARY KEY, program_id TEXT NOT NULL REFERENCES programs(id), card_id TEXT REFERENCES cards(id), entry_date TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('estimated','posted','bonus','redeemed','expired','adjustment','transfer_in','transfer_out')), units_scaled INTEGER NOT NULL, expires_on TEXT, txn_id TEXT REFERENCES transactions(id), statement_id TEXT REFERENCES statements(id), redemption_option_id TEXT REFERENCES redemption_options(id), note TEXT) STRICT;",
+  "CREATE TABLE IF NOT EXISTS merchant_memory (merchant_key TEXT PRIMARY KEY, category TEXT NOT NULL, mcc TEXT, observed_on TEXT, note TEXT) STRICT;",
+  "CREATE TABLE IF NOT EXISTS recurring_payments (id TEXT PRIMARY KEY, label TEXT NOT NULL, category TEXT NOT NULL, mcc TEXT, amount_minor INTEGER NOT NULL, cadence TEXT NOT NULL CHECK (cadence IN ('monthly','quarterly','yearly')), day_of_month INTEGER NOT NULL CHECK (day_of_month BETWEEN 1 AND 31), channel TEXT NOT NULL DEFAULT 'online') STRICT;",
+  "CREATE TABLE IF NOT EXISTS catalog_state (template_id TEXT PRIMARY KEY, applied_version TEXT NOT NULL, applied_on TEXT NOT NULL, base_hash TEXT NOT NULL) STRICT;",
+  "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, table_name TEXT NOT NULL, row_id TEXT NOT NULL, op TEXT NOT NULL, before_json TEXT) STRICT;",
+  "CREATE INDEX IF NOT EXISTS ix_ledger_program ON points_ledger(program_id, expires_on);"
+].join('\n')
