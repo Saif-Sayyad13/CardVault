@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { sanitizePanInput } from '../storage/guardrail'
+import { stripPersonalDataForRuleExport } from '../storage/catalog-verify'
 import { useStorage } from './useStorage'
 
 interface WalletScreenProps {
@@ -15,7 +16,15 @@ export function WalletScreen({
   onOpenCards,
   onLock,
 }: WalletScreenProps) {
-  const { savedVaults, addCard, exportVaultData, importVaultData, lockVault } = useStorage()
+  const {
+    savedVaults,
+    addCard,
+    getCards,
+    getEarnRules,
+    exportVaultData,
+    importVaultData,
+    lockVault,
+  } = useStorage()
   const [wizardNickname, setWizardNickname] = useState('')
   const [wizardIssuer, setWizardIssuer] = useState('HDFC')
   const [wizardLast4, setWizardLast4] = useState('')
@@ -26,6 +35,8 @@ export function WalletScreen({
 
   const [alertText, setAlertText] = useState('')
   const [parsedAlert, setParsedAlert] = useState<string | null>(null)
+
+  const [rulePackPreview, setRulePackPreview] = useState<string | null>(null)
 
   const [backupPassphrase, setBackupPassphrase] = useState('')
   const [backupStatus, setBackupStatus] = useState<string | null>(null)
@@ -73,6 +84,15 @@ export function WalletScreen({
         amt +
         (foundPans.length > 0 ? ' (redacted full PAN automatically)' : '')
     )
+  }
+
+  const handlePreviewRulePack = async () => {
+    const [cards, rules] = await Promise.all([getCards(), getEarnRules()])
+    const json = stripPersonalDataForRuleExport(
+      cards,
+      rules as unknown as Array<Record<string, unknown>>
+    )
+    setRulePackPreview(json)
   }
 
   const handleExportBackup = async () => {
@@ -131,14 +151,14 @@ export function WalletScreen({
             </button>
           </div>
           <p className="hint">
-            Idle auto-lock clears active memory after 5 minutes of inactivity. Saved vaults:{' '}
+            Locks automatically after 5 minutes idle or 30 seconds in a hidden tab. Saved vaults:{' '}
             {savedVaults.length}.
           </p>
         </section>
 
         <section className="section">
           <h2>6-Question Custom Card Wizard</h2>
-          <form onSubmit={handleWizardSubmit} className="recommend-form">
+          <form onSubmit={(e) => void handleWizardSubmit(e)} className="recommend-form">
             <input
               type="text"
               placeholder="1. Card nickname"
@@ -188,6 +208,18 @@ export function WalletScreen({
         </section>
 
         <section className="section">
+          <h2>Shareable Rule-Pack Export (No Personal Data)</h2>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handlePreviewRulePack()}
+          >
+            Preview Sanitized Rule Pack
+          </button>
+          {rulePackPreview && <pre className="rule-trace">{rulePackPreview}</pre>}
+        </section>
+
+        <section className="section">
           <h2>Local Alert Paste Parser</h2>
           <textarea
             rows={3}
@@ -210,7 +242,11 @@ export function WalletScreen({
             onChange={(e) => setBackupPassphrase(e.target.value)}
           />
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => void handleExportBackup()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleExportBackup()}
+            >
               Export .ccvault
             </button>
             <label className="btn btn-secondary">

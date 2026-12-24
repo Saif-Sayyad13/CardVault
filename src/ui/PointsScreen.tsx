@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react'
-import type { CardRecord, Snapshot } from '../storage/types'
+import type { CardRecord, EarnRule, Snapshot } from '../storage/types'
+import { workerRequest, persistVaultState } from '../storage/index'
 import { useStorage } from './useStorage'
 
 interface PointsScreenProps {
@@ -56,29 +57,49 @@ const DEFAULT_REDEMPTIONS: RedemptionOption[] = [
   },
 ]
 
+function daysUntilIso(targetYmd: string): number {
+  const now = new Date()
+  const t1 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const parts = targetYmd.split('-').map((v) => parseInt(v, 10))
+  const t2 = Date.UTC(parts[0] ?? 2027, (parts[1] ?? 1) - 1, parts[2] ?? 1)
+  return Math.round((t2 - t1) / 86400000)
+}
+
 export function PointsScreen({ privacyMode = false }: PointsScreenProps) {
-  const { vaultHandle, getCards, getSnapshot } = useStorage()
+  const { vaultHandle, getCards, getEarnRules, getSnapshot } = useStorage()
   const [mode, setMode] = useState<ValuationMode>('typical')
   const [cards, setCards] = useState<CardRecord[]>([])
+  const [rules, setRules] = useState<EarnRule[]>([])
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
-  const [ledger, setLedger] = useState<LedgerEntry[]>([
-    {
-      id: 'led-init',
-      programId: 'cashback',
-      units: 2500,
-      expiresOn: '2027-12-31',
-      note: 'Opening FEFO balance',
-    },
-  ])
+  const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [adjProgram, setAdjProgram] = useState('cashback')
   const [adjUnits, setAdjUnits] = useState('')
+  const [adjExpiry, setAdjExpiry] = useState('2027-12-31')
+  const [statusMsg, setStatusMsg] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     if (!vaultHandle) return
-    const [c, s] = await Promise.all([getCards(), getSnapshot()])
+    const [c, r, s] = await Promise.all([getCards(), getEarnRules(), getSnapshot()])
     setCards(c)
+    setRules(r)
     setSnapshot(s)
-  }, [vaultHandle, getCards, getSnapshot])
+
+    const persisted: LedgerEntry[] = (s?.capAdjustments ?? [])
+      .filter((adj) => adj.capKey.startsWith('pts:'))
+      .map((adj, idx) => {
+        const programId = adj.capKey.slice(4) || 'cashback'
+        return {
+          id: 'persisted-' + String(idx) + '-' + adj.periodStart,
+          programId,
+          units: Math.round(adj.usedScaled / 100),
+          expiresOn: adj.periodStart,
+          note: 'Saved ledger entry (' + adj.enteredOn + ')',
+        }
+      })
+      .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn))
+
+    setLedger(persisted)
+  }, [vaultHandle, getCards, getEarnRules, getSnapshot])
 
   useEffect(() => {
     void refresh()
@@ -92,23 +113,63 @@ export function PointsScreen({ privacyMode = false }: PointsScreenProps) {
     return netB - netA
   })
 
-  const handleAddAdjustment = (e: FormEvent) => {
+  const leaderboard = cards
+    .map((card) => {
+      const cardRules = rules.filter((r) => r.card_id === card.id)
+      let bestBps = 0
+      for (const r of cardRules) {
+        if (r.earn.kind === 'pct_bps' && r.earn.bps > bestBps) {
+          bestBps = r.earn.bps
+        }
+      }
+      const perHundredMinor = Math.round(bestBps * modeFactor)
+      return {
+        cardId: card.id,
+        nickname: card.nickname,
+        programId: card.programId,
+        perHundredMinor,
+      }
+    })
+    .sort((a, b) => b.perHundredMinor - a.perHundredMinor)
+
+  const handleAddAdjustment = async (e: FormEvent) => {
     e.preventDefault()
+    if (!vaultHandle) return
     const parsed = parseInt(adjUnits, 10)
     if (!Number.isFinite(parsed) || parsed === 0) return
-    setLedger((prev) =>
-      [
-        ...prev,
-        {
-          id: 'adj-' + String(Date.now()),
-          programId: adjProgram,
-          units: parsed,
-          expiresOn: '2027-12-31',
-          note: 'Reconciliation adjustment',
-        },
-      ].sort((a, b) => a.expiresOn.localeCompare(b.expiresOn))
-    )
+    const anchorCardId = cards[0]?.id
+    if (!anchorCardId) {
+      setStatusMsg('Add at least one card first so ledger entries anchor to your vault.')
+      return
+    }
+    const now = new Date()
+    const today =
+      String(now.getFullYear()) +
+      '-' +
+      String(now.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(now.getDate()).padStart(2, '0')
+
+    await workerRequest({
+      type: 'exec',
+      payload: {
+        vaultId: vaultHandle.vaultId,
+        sql: 'INSERT INTO cap_adjustments (card_id, cap_key, period_start, used_scaled, used_minor, entered_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        params: [
+          anchorCardId,
+          'pts:' + (adjProgram.trim() || 'cashback'),
+          adjExpiry,
+          parsed * 100,
+          null,
+          today,
+          Date.now(),
+        ],
+      },
+    })
+    await persistVaultState(vaultHandle.vaultId)
     setAdjUnits('')
+    setStatusMsg('Persisted FEFO ledger row to encrypted vault.')
+    await refresh()
   }
 
   return (
@@ -154,23 +215,55 @@ export function PointsScreen({ privacyMode = false }: PointsScreenProps) {
           </ul>
         </section>
 
+        {leaderboard.length > 0 && (
+          <section className="section">
+            <h2>Earn-Rate Leaderboard (per ₹100)</h2>
+            <ul className="card-list">
+              {leaderboard.map((row) => (
+                <li key={row.cardId} className="card-item">
+                  <span>
+                    {row.nickname} ({row.programId})
+                  </span>
+                  <span>
+                    {privacyMode ? '₹••' : '₹' + (row.perHundredMinor / 100).toFixed(2)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="section">
           <h2>FEFO Points Ledger</h2>
           <p className="hint">
             Active cards: {cards.length} · Valuations loaded: {snapshot?.valuations.length ?? 0}
           </p>
-          <ul className="card-list">
-            {ledger.map((row) => (
-              <li key={row.id} className="card-item">
-                <span>
-                  {row.programId}: {privacyMode ? '••••' : String(row.units)} pts (exp {row.expiresOn})
-                </span>
-                <span>{row.note}</span>
-              </li>
-            ))}
-          </ul>
+          {statusMsg && (
+            <p className="success-message" role="status">
+              {statusMsg}
+            </p>
+          )}
+          {ledger.length === 0 ? (
+            <p className="hint">No persisted points rows yet. Append one below.</p>
+          ) : (
+            <ul className="card-list">
+              {ledger.map((row) => {
+                const daysLeft = daysUntilIso(row.expiresOn)
+                return (
+                  <li key={row.id} className="card-item">
+                    <span>
+                      {row.programId}: {privacyMode ? '••••' : String(row.units)} pts (exp{' '}
+                      {row.expiresOn}
+                      {daysLeft <= 60 ? ' · Expiring soon' : ''})
+                    </span>
+                    <span>{row.note}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
 
-          <form onSubmit={handleAddAdjustment} className="recommend-form">
+          <form onSubmit={(e) => void handleAddAdjustment(e)} className="recommend-form">
             <div className="form-field">
               <label htmlFor="adj-program">Program</label>
               <input
@@ -188,6 +281,15 @@ export function PointsScreen({ privacyMode = false }: PointsScreenProps) {
                 value={adjUnits}
                 onChange={(e) => setAdjUnits(e.target.value)}
                 placeholder="e.g. 500 or -200"
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="adj-expiry">Expiry Date (YYYY-MM-DD)</label>
+              <input
+                id="adj-expiry"
+                type="date"
+                value={adjExpiry}
+                onChange={(e) => setAdjExpiry(e.target.value)}
               />
             </div>
             <button type="submit" className="btn btn-secondary">
