@@ -1,3 +1,4 @@
+import { MerchantMemoryAndTesterPanel } from './MerchantMemoryAndTesterPanel'
 import { CatalogMergePanel } from './CatalogMergePanel'
 import { Ccv1RecoveryPanel } from './Ccv1RecoveryPanel'
 import { useState, type FormEvent } from 'react'
@@ -269,6 +270,7 @@ export function WalletScreen({
         </section>
               <Ccv1RecoveryPanel />
               <CatalogMergePanel />
+              <MerchantMemoryAndTesterPanel />
       </main>
     </div>
   )
