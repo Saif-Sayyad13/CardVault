@@ -13,7 +13,7 @@ const PRECACHE_URLS = [
   "/sql-wasm/sql-wasm-browser.wasm",
   "/sql-wasm/sql-wasm.wasm"
 ];
-self.addEventListener("install", (event) => {
+self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     for (const rel of PRECACHE_URLS) {
@@ -28,21 +28,20 @@ self.addEventListener("install", (event) => {
     await self.skipWaiting();
   })());
 });
-self.addEventListener("activate", (event) => {
+self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keys = await caches.keys();
-    for (const k of keys) {
+    for (const k of await caches.keys()) {
       if (k !== CACHE_NAME) await caches.delete(k);
     }
     await self.clients.claim();
   })());
 });
-self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "APPROVE_UPDATE") self.skipWaiting();
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'APPROVE_UPDATE') self.skipWaiting();
 });
-self.addEventListener("fetch", (event) => {
+self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
+  if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   event.respondWith((async () => {
@@ -50,8 +49,8 @@ self.addEventListener("fetch", (event) => {
     const exactUrl = new URL(url.pathname, self.location.origin).href;
     const hit = (await cache.match(exactUrl)) || (await cache.match(req, { ignoreSearch: true }));
     if (hit) return hit;
-    if (req.mode === "navigate") {
-      const shell = (await cache.match(new URL("/index.html", self.location.origin).href)) || (await cache.match(new URL("/", self.location.origin).href));
+    if (req.mode === 'navigate') {
+      const shell = (await cache.match(new URL('/index.html', self.location.origin).href)) || (await cache.match(new URL('/', self.location.origin).href));
       if (shell) return shell;
     }
     return fetch(req);
