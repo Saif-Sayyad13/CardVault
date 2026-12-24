@@ -68,9 +68,9 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
     programId: string
     last4: string
     annualFee: string
-    statementDay: number
+    statementDay: string
     dueMode: CardRecord['dueMode']
-    dueValue: number
+    dueValue: string
     limitGroupId: string
     currency: string
   }>({
@@ -79,9 +79,9 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
     programId: 'cashback',
     last4: '',
     annualFee: '0',
-    statementDay: 1,
+    statementDay: '0',
     dueMode: 'days_after_statement' as CardRecord['dueMode'],
-    dueValue: 15,
+    dueValue: '0',
     limitGroupId: 'default',
     currency: 'INR',
   })
@@ -130,9 +130,9 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
       issuer: formData.issuer,
       programId: formData.programId,
       status: 'active',
-      statementDay: Math.min(28, Math.max(1, formData.statementDay || 1)),
+      statementDay: formData.statementDay.trim() === '' ? 0 : Math.min(31, Math.max(0, parseInt(formData.statementDay, 10) || 0)),
       dueMode: formData.dueMode as CardRecord['dueMode'],
-      dueValue: Math.min(31, Math.max(1, formData.dueValue || 15)),
+      dueValue: formData.dueValue.trim() === '' ? 0 : Math.min(60, Math.max(0, parseInt(formData.dueValue, 10) || 0)),
       annualFeeMinor,
       limitGroupId: formData.limitGroupId.trim() || 'default',
       currency: formData.currency,
@@ -149,9 +149,9 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
         programId: 'cashback',
         last4: '',
         annualFee: '0',
-        statementDay: 1,
+        statementDay: '0',
         dueMode: 'days_after_statement' as CardRecord['dueMode'],
-        dueValue: 15,
+        dueValue: '0',
         limitGroupId: 'default',
         currency: 'INR',
       })
@@ -315,16 +315,15 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
             </div>
 
             <div className="form-field">
-              <label htmlFor="card-statement-day">Statement Day (1-28)</label>
+              <label htmlFor="card-statement-day">Statement Day (0-31, 0 = unset)</label>
               <input
                 id="card-statement-day"
                 type="number"
-                min="1"
-                max="28"
+                min="0"
+                max="31"
                 value={formData.statementDay}
-                onChange={(e) =>
-                  setFormData({ ...formData, statementDay: parseInt(e.target.value, 10) || 1 })
-                }
+                onChange={(e) => setFormData({ ...formData, statementDay: e.target.value })}
+                placeholder="0"
                 inputMode="numeric"
               />
             </div>
@@ -342,16 +341,15 @@ export function CardsScreen({ onBack }: CardsScreenProps) {
             </div>
 
             <div className="form-field">
-              <label htmlFor="card-due-value">Due Value</label>
+              <label htmlFor="card-due-value">Due Value (0-60)</label>
               <input
                 id="card-due-value"
                 type="number"
-                min="1"
-                max="31"
+                min="0"
+                max="60"
                 value={formData.dueValue}
-                onChange={(e) =>
-                  setFormData({ ...formData, dueValue: parseInt(e.target.value, 10) || 15 })
-                }
+                onChange={(e) => setFormData({ ...formData, dueValue: e.target.value })}
+                placeholder="0"
                 inputMode="numeric"
               />
             </div>

@@ -40,7 +40,7 @@ CREATE TABLE cards (
   issuer TEXT NOT NULL,
   program_id TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('active', 'paused', 'closed')),
-  statement_day INTEGER NOT NULL CHECK (statement_day BETWEEN 1 AND 28),
+  statement_day INTEGER NOT NULL CHECK (statement_day BETWEEN 0 AND 31),
   due_mode TEXT NOT NULL CHECK (due_mode IN ('fixed_day', 'days_after_statement')),
   due_value INTEGER NOT NULL,
   annual_fee_minor INTEGER NOT NULL DEFAULT 0,

@@ -24,7 +24,7 @@ describe('db-schema', () => {
 
     it('has proper constraints', () => {
       expect(SCHEMA_V1).toContain("CHECK (status IN ('active', 'paused', 'closed'))")
-      expect(SCHEMA_V1).toContain('CHECK (statement_day BETWEEN 1 AND 28)')
+      expect(SCHEMA_V1).toContain('CHECK (statement_day BETWEEN 0 AND 31)')
       expect(SCHEMA_V1).toContain("CHECK (due_mode IN ('fixed_day', 'days_after_statement'))")
       expect(SCHEMA_V1).toContain("CHECK (channel IN ('pos', 'online', 'contactless', 'upi', 'wallet', 'recurring', 'other'))")
       expect(SCHEMA_V1).toContain("CHECK (region IN ('domestic', 'international'))")
