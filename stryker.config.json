@@ -1,0 +1,17 @@
+{
+  "packageManager": "npm",
+  "reporters": [
+    "clear-text",
+    "progress"
+  ],
+  "testRunner": "vitest",
+  "mutate": [
+    "src/domain/**/*.ts",
+    "!src/domain/**/*.test.ts"
+  ],
+  "thresholds": {
+    "high": 90,
+    "low": 85,
+    "break": 85
+  }
+}

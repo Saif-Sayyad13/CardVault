@@ -1,7 +1,7 @@
 // SQLite WASM Web Worker. Runs the database off the main thread.
 // Communicates via postMessage. Pure TypeScript (worker environment).
 import type { WorkerRequest, WorkerResponse, Snapshot } from './types'
-import { SCHEMA_V1, rowMappers } from './db-schema'
+import { SCHEMA_V1, SPEC_V2_MIGRATION_SQL, rowMappers } from './db-schema'
 import initSqlJs from 'sql.js'
 
 // Helper type with all possible earn properties as optional for safe property access after kind check
@@ -106,6 +106,7 @@ async function handleRequest(req: WorkerRequest): Promise<WorkerResponse> {
         const { vaultId } = req.payload
         const db = createDb()
         execSql(db, SCHEMA_V1)
+        execSql(db, SPEC_V2_MIGRATION_SQL)
         databases.set(vaultId, db)
         return { type: 'ok' }
       }
@@ -115,6 +116,7 @@ async function handleRequest(req: WorkerRequest): Promise<WorkerResponse> {
         const { vaultId } = req.payload
         const db = createDb()
         execSql(db, SCHEMA_V1)
+        execSql(db, SPEC_V2_MIGRATION_SQL)
         databases.set(vaultId, db)
         return { type: 'ok' }
       }

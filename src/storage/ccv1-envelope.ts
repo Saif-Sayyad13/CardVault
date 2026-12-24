@@ -146,3 +146,15 @@ export async function rewrapCcv1Passphrase(
     wraps: [{ type: 'passphrase', iv: toBase64(newPassIv), wrapped_dek: toBase64(newWrappedPass) }, ...otherWraps],
   }
 }
+
+export function serializeCcv1Envelope(envelope: unknown): string {
+  return JSON.stringify(envelope, null, 2)
+}
+
+export function parseCcv1Envelope(raw: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw)
+  if (!parsed || typeof parsed !== "object" || (parsed as Record<string, unknown>).magic !== "CCV1") {
+    throw new Error("Invalid CCV1 envelope magic")
+  }
+  return parsed as Record<string, unknown>
+}
