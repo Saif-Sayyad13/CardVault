@@ -1,0 +1,229 @@
+import { useEffect, useState, useCallback } from 'react'
+import type { CardRecord, Snapshot } from '../storage/types'
+import { useStorage } from './useStorage'
+
+interface RadarScreenProps {
+  privacyMode?: boolean
+}
+
+interface DueItem {
+  cardId: string
+  nickname: string
+  statementDate: string
+  dueDate: string
+  daysUntilDue: number
+  amountDueMinor: number
+  payFromLabel: string
+  reconciled: boolean
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function formatYmd(year: number, monthIndex: number, day: number): string {
+  const dt = new Date(Date.UTC(year, monthIndex, day))
+  return (
+    String(dt.getUTCFullYear()) +
+    '-' +
+    pad2(dt.getUTCMonth() + 1) +
+    '-' +
+    pad2(dt.getUTCDate())
+  )
+}
+
+function addDaysYmd(ymd: string, deltaDays: number): string {
+  const parts = ymd.split('-').map((v) => parseInt(v, 10))
+  const y = parts[0] ?? 2026
+  const m = (parts[1] ?? 1) - 1
+  const d = parts[2] ?? 1
+  const dt = new Date(Date.UTC(y, m, d + deltaDays))
+  return (
+    String(dt.getUTCFullYear()) +
+    '-' +
+    pad2(dt.getUTCMonth() + 1) +
+    '-' +
+    pad2(dt.getUTCDate())
+  )
+}
+
+function daysBetweenYmd(fromYmd: string, toYmd: string): number {
+  const a = fromYmd.split('-').map((v) => parseInt(v, 10))
+  const b = toYmd.split('-').map((v) => parseInt(v, 10))
+  const t1 = Date.UTC(a[0] ?? 2026, (a[1] ?? 1) - 1, a[2] ?? 1)
+  const t2 = Date.UTC(b[0] ?? 2026, (b[1] ?? 1) - 1, b[2] ?? 1)
+  return Math.round((t2 - t1) / 86400000)
+}
+
+function computeNextDue(card: CardRecord, todayYmd: string): { statementDate: string; dueDate: string } {
+  const parts = todayYmd.split('-').map((v) => parseInt(v, 10))
+  const y = parts[0] ?? 2026
+  const m = (parts[1] ?? 1) - 1
+  const stmt = formatYmd(y, m, card.statementDay)
+  const due =
+    String(card.dueMode) === 'days_after_statement'
+      ? addDaysYmd(stmt, card.dueValue)
+      : formatYmd(y, m + 1, Math.min(28, card.dueValue))
+  if (daysBetweenYmd(todayYmd, due) >= 0) {
+    return { statementDate: stmt, dueDate: due }
+  }
+  const nextStmt = formatYmd(y, m + 1, card.statementDay)
+  const nextDue =
+    String(card.dueMode) === 'days_after_statement'
+      ? addDaysYmd(nextStmt, card.dueValue)
+      : formatYmd(y, m + 2, Math.min(28, card.dueValue))
+  return { statementDate: nextStmt, dueDate: nextDue }
+}
+
+export function buildPrivacySafeIcs(items: DueItem[], includeAmounts = false): string {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//CardVault//Local Radar//EN',
+    'CALSCALE:GREGORIAN',
+  ]
+  for (const item of items) {
+    const compactDate = item.dueDate.replace(/-/g, '')
+    const summary = includeAmounts
+      ? item.nickname + ' pay-by (INR ' + String(Math.round(item.amountDueMinor / 100)) + ')'
+      : item.nickname + ' pay-by'
+    lines.push('BEGIN:VEVENT')
+    lines.push('UID:' + item.cardId + '-' + compactDate + '@cardvault.local')
+    lines.push('DTSTART;VALUE=DATE:' + compactDate)
+    lines.push('SUMMARY:' + summary)
+    lines.push('END:VEVENT')
+  }
+  lines.push('END:VCALENDAR')
+  const crlf = String.fromCharCode(13, 10)
+  return lines.join(crlf) + crlf
+}
+
+export function RadarScreen({ privacyMode = false }: RadarScreenProps) {
+  const { vaultHandle, getSnapshot, getCards } = useStorage()
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [cards, setCards] = useState<CardRecord[]>([])
+  const [horizonDays, setHorizonDays] = useState<7 | 14 | 30>(14)
+  const [reconciledIds, setReconciledIds] = useState<Record<string, boolean>>({})
+  const [icsStatus, setIcsStatus] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!vaultHandle) return
+    const [s, c] = await Promise.all([getSnapshot(), getCards()])
+    setSnapshot(s)
+    setCards(c)
+  }, [vaultHandle, getSnapshot, getCards])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  const now = new Date()
+  const todayYmd = formatYmd(now.getFullYear(), now.getMonth(), now.getDate())
+
+  const items: DueItem[] = cards
+    .map((card) => {
+      const { statementDate, dueDate } = computeNextDue(card, todayYmd)
+      const spentMinor = (snapshot?.transactions ?? [])
+        .filter((t) => t.cardId === card.id)
+        .reduce((sum, t) => sum + t.amountMinor, 0)
+      return {
+        cardId: card.id,
+        nickname: card.nickname,
+        statementDate,
+        dueDate,
+        daysUntilDue: daysBetweenYmd(todayYmd, dueDate),
+        amountDueMinor: spentMinor,
+        payFromLabel: card.issuer + ' Bank',
+        reconciled: Boolean(reconciledIds[card.id]),
+      }
+    })
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+
+  const inHorizon = items.filter((i) => i.daysUntilDue <= horizonDays)
+  const cashNeededMinor = inHorizon.reduce((sum, i) => sum + i.amountDueMinor, 0)
+
+  const handleDownloadIcs = () => {
+    const ics = buildPrivacySafeIcs(items, false)
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'cardvault-due-radar.ics'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    setIcsStatus('Exported privacy-safe .ics with ' + String(items.length) + ' pay-by date(s).')
+  }
+
+  return (
+    <div className="screen radar-screen">
+      <header className="screen-header">
+        <h1>Radar</h1>
+        <button type="button" className="btn btn-primary btn-sm" onClick={handleDownloadIcs}>
+          Export .ics
+        </button>
+      </header>
+
+      <main className="screen-content">
+        <div className="mode-toggle" role="group" aria-label="Cash horizon">
+          {([7, 14, 30] as const).map((days) => (
+            <button
+              key={days}
+              type="button"
+              className={horizonDays === days ? 'active' : ''}
+              onClick={() => setHorizonDays(days)}
+            >
+              {days}d Cash Needed
+            </button>
+          ))}
+        </div>
+
+        <article className="stat-card">
+          <span className="stat-value">
+            {privacyMode ? '₹••••' : '₹' + String(Math.round(cashNeededMinor / 100))}
+          </span>
+          <span className="stat-label">Planned due in next {horizonDays} days</span>
+        </article>
+
+        {icsStatus && (
+          <p className="success-message" role="status">
+            {icsStatus}
+          </p>
+        )}
+
+        <section className="section">
+          <h2>Statement &amp; Due Agenda</h2>
+          {items.length === 0 ? (
+            <p>No active cards scheduled yet.</p>
+          ) : (
+            <ul className="card-list">
+              {items.map((item) => (
+                <li key={item.cardId} className="card-item">
+                  <div className="card-info">
+                    <span className="card-name">{item.nickname}</span>
+                    <span className="card-details">
+                      Stmt {item.statementDate} · Due {item.dueDate} ({item.payFromLabel})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() =>
+                      setReconciledIds((prev) => ({
+                        ...prev,
+                        [item.cardId]: !prev[item.cardId],
+                      }))
+                    }
+                  >
+                    {item.reconciled ? 'Reconciled' : 'Mark reconciled'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </main>
+    </div>
+  )
+}

@@ -1,9 +1,10 @@
 import { useState, useCallback, useEffect, type FormEvent } from 'react'
-import type { Recommendation } from '../domain/types'
+import type { Recommendation, Skipped, SplitPlan } from '../domain/types'
 import { useStorage } from './useStorage'
 
 interface RecommendScreenProps {
   onBack: () => void
+  privacyMode?: boolean
 }
 
 const DEFAULT_CATEGORIES = [
@@ -16,7 +17,8 @@ const DEFAULT_CATEGORIES = [
   'other',
 ]
 
-function formatCurrency(amountMinor: number, currency = 'INR'): string {
+function formatCurrency(amountMinor: number, privacyMode = false, currency = 'INR'): string {
+  if (privacyMode) return '₹••••'
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency,
@@ -25,13 +27,25 @@ function formatCurrency(amountMinor: number, currency = 'INR'): string {
   }).format(amountMinor / 100)
 }
 
-export function RecommendScreen({ onBack }: RecommendScreenProps) {
-  const { vaultHandle, getRecommendation, getEarnRules, isLoading } = useStorage()
+function localTodayIso(): string {
+  const now = new Date()
+  const y = String(now.getFullYear())
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return y + '-' + m + '-' + d
+}
+
+export function RecommendScreen({ onBack, privacyMode = false }: RecommendScreenProps) {
+  const { vaultHandle, getRecommendation, getEarnRules, logTransaction, isLoading } = useStorage()
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('')
   const [merchant, setMerchant] = useState('')
   const [amountMinorQueried, setAmountMinorQueried] = useState(0)
-  const [topPick, setTopPick] = useState<Recommendation | null>(null)
+  const [ranked, setRanked] = useState<Recommendation[]>([])
+  const [splitPlan, setSplitPlan] = useState<SplitPlan | null>(null)
+  const [skipped, setSkipped] = useState<Skipped[]>([])
+  const [showTrace, setShowTrace] = useState(false)
+  const [loggedMsg, setLoggedMsg] = useState<string | null>(null)
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES)
   const [error, setError] = useState<string | null>(null)
 
@@ -55,29 +69,55 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
       if (!vaultHandle || !amount || !category) return
 
       setError(null)
-      const amountMinor = Math.round(parseFloat(amount) * 100)
+      setLoggedMsg(null)
+      const parsed = parseFloat(amount)
+      const amountMinor = Math.round(parsed * 100)
       if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
         setError('Enter a valid positive amount')
         return
       }
       const result = await getRecommendation(amountMinor, category)
-      const best = result?.ranked[0] ?? null
-      if (!best) {
+      if (!result || result.ranked.length === 0) {
         setError('No active cards eligible for this purchase. Add an active card first.')
         return
       }
       setAmountMinorQueried(amountMinor)
-      setTopPick(best as Recommendation)
+      setRanked(result.ranked as unknown as Recommendation[])
+      setSplitPlan(result.split ?? null)
+      setSkipped(result.skipped)
+      setShowTrace(false)
     },
     [vaultHandle, amount, category, getRecommendation]
   )
 
+  const handleLogSpend = async (pick: Recommendation) => {
+    setError(null)
+    const ok = await logTransaction({
+      cardId: pick.cardId,
+      date: localTodayIso(),
+      amountMinor: amountMinorQueried,
+      category,
+      merchantKey: merchant.trim() ? merchant.trim() : null,
+      channel: 'pos',
+      region: 'domestic',
+    })
+    if (ok) {
+      setLoggedMsg('Logged spend on ' + pick.nickname + ' (' + localTodayIso() + ').')
+    } else {
+      setError('Could not log transaction (check merchant text for restricted digit sequences).')
+    }
+  }
+
   const handleNewRecommendation = () => {
-    setTopPick(null)
+    setRanked([])
+    setSplitPlan(null)
+    setSkipped([])
+    setLoggedMsg(null)
     setAmount('')
     setMerchant('')
   }
 
+  const topPick = ranked[0] ?? null
   const isValid = amount.length > 0 && category.length > 0 && parseFloat(amount) > 0
 
   return (
@@ -88,7 +128,7 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
         </button>
-        <h1>Recommendation</h1>
+        <h1>Which Card</h1>
       </header>
 
       <main className="screen-content">
@@ -159,13 +199,21 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
           </form>
         ) : (
           <div className="recommendation-result">
+            {splitPlan && splitPlan.parts.length > 1 && (
+              <div className="split-banner" role="status">
+                <strong>Split-spend opportunity:</strong> Save an extra{' '}
+                {formatCurrency(splitPlan.gainVersusBestSingleMinor, privacyMode)} across{' '}
+                {splitPlan.parts.length} cards.
+              </div>
+            )}
+
             <article className="recommended-card">
               <div className="recommend-badge">Recommended</div>
               <div className="card-main">
                 <div className="card-header">
                   <span className="card-name">{topPick.nickname || topPick.cardId}</span>
                   <span className="card-network">
-                    •••• {topPick.cardId.slice(-4)} · Pay by {topPick.payBy}
+                    •••• {privacyMode ? '••••' : topPick.cardId.slice(-4)} · Pay by {topPick.payBy}
                   </span>
                 </div>
                 <div className="card-earn">
@@ -174,18 +222,91 @@ export function RecommendScreen({ onBack }: RecommendScreenProps) {
                       ? ((topPick.rewardValueMinor / amountMinorQueried) * 100).toFixed(1) + '%'
                       : '0%'}
                   </span>
-                  <span className="earn-amount">+{formatCurrency(topPick.rewardValueMinor)}</span>
+                  <span className="earn-amount">
+                    +{formatCurrency(topPick.rewardValueMinor, privacyMode)}
+                  </span>
                 </div>
               </div>
+
               <p className="reasoning">
                 {topPick.warnings.length > 0
                   ? topPick.warnings.join('; ')
                   : 'Best net value (' +
-                    formatCurrency(topPick.netValueMinor) +
-                    ') · Confidence: ' +
+                    formatCurrency(topPick.netValueMinor, privacyMode) +
+                    ') · Float: ' +
+                    String(topPick.floatDays) +
+                    'd · Confidence: ' +
                     topPick.confidence}
               </p>
+
+              <div className="util-meter">
+                <span>
+                  Utilization: {(topPick.utilizationBeforeBps / 100).toFixed(1)}% →{' '}
+                  {(topPick.utilizationAfterBps / 100).toFixed(1)}%
+                  {topPick.utilizationAfterBps >= 8000
+                    ? ' (Hard 80% threshold)'
+                    : topPick.utilizationAfterBps >= 3000
+                      ? ' (Soft 30% threshold)'
+                      : ''}
+                </span>
+              </div>
+
+              {topPick.capsAfter.length > 0 && (
+                <ul className="cap-meters">
+                  {topPick.capsAfter.map((cap) => (
+                    <li key={cap.group + '-' + cap.period}>
+                      {cap.group} ({cap.period}): {cap.used} / {cap.limit} {cap.unit}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleLogSpend(topPick)}
+                  disabled={isLoading}
+                >
+                  Log this spend
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowTrace((prev) => !prev)}
+                >
+                  {showTrace ? 'Hide rule trace' : 'Show rule trace'}
+                </button>
+              </div>
+
+              {loggedMsg && (
+                <p className="success-message" role="status">
+                  {loggedMsg}
+                </p>
+              )}
+              {error && (
+                <p className="error-message" role="alert">
+                  {error}
+                </p>
+              )}
+
+              {showTrace && (
+                <pre className="rule-trace">{JSON.stringify(topPick.trace, null, 2)}</pre>
+              )}
             </article>
+
+            {skipped.length > 0 && (
+              <section className="section">
+                <h2>Skipped Cards</h2>
+                <ul className="skipped-list">
+                  {skipped.map((s) => (
+                    <li key={s.cardId}>
+                      {s.nickname}: {s.reason}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             <div className="actions">
               <button className="btn btn-secondary btn-block" onClick={handleNewRecommendation}>
