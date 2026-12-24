@@ -1,3 +1,4 @@
+import { Ccv1RecoveryPanel } from './Ccv1RecoveryPanel'
 import { useState, type FormEvent } from 'react'
 import { sanitizePanInput } from '../storage/guardrail'
 import { stripPersonalDataForRuleExport } from '../storage/catalog-verify'
@@ -265,6 +266,7 @@ export function WalletScreen({
             </p>
           )}
         </section>
+              <Ccv1RecoveryPanel />
       </main>
     </div>
   )
