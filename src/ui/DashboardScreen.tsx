@@ -1,3 +1,4 @@
+import { DashboardPlannerPanel } from './DashboardPlannerPanel'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import type { CardRecord, Snapshot } from '../storage/types'
 import * as MatrixModule from '../domain/matrix'
@@ -263,6 +264,7 @@ export function DashboardScreen({
             Manage Cards
           </button>
         </div>
+              <DashboardPlannerPanel />
       </main>
     </div>
   )
