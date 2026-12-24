@@ -1,95 +1,37 @@
 # CardVault
 
-Local-first, zero-backend PWA that recommends the best credit card for a
-purchase and tracks caps, bills and reward points. See the master spec for the
-full design. This README records build status and the engineering decisions
-made while implementing it.
+Local-first, zero-backend credit card reward recommender, cycle radar, points ledger, and encrypted vault PWA. CardVault is a decision aid, not financial advice; the bank statement always wins.
 
-## Status
+## What It Does
 
-- **Phase 0 (foundation)** — done. Vite + React + TS strict (`noUncheckedIndexedAccess`,
-  `exactOptionalPropertyTypes`), CSP meta tag + `_headers`, leak gate, boundary
-  lint, Playwright network trap. All gates verified, including negative tests
-  (intentional leaks fail the build with exit 1; DOM access in `src/domain` fails).
-- **Phase 1 (domain engine)** — implemented; golden + property test suites
-  written (verification run pending — see status note below):
-  - `src/domain/money.ts` — integer minor units, currency exponents (0/2/3 decimals),
-    Indian digit grouping, bps helpers.
-  - `src/domain/dates.ts` — clamping, cycles, both due modes, float days, pay-by.
-  - `src/domain/taxonomy.ts` — two-level categories → MCC mapping.
-  - `src/domain/schema.ts` — Zod rule schemas (data, never executed).
-  - `src/domain/evaluator.ts` — all earn kinds, stacking, straddling caps,
-    fees with waiver bands, full trace.
-  - `src/domain/caps.ts` — cap-used replay + manual baselines.
-  - `src/domain/recommend.ts` — ranking, utilization penalty, confidence, skips.
-  - `src/domain/split.ts` — segment water-filling + waiver-band-edge candidates.
-  - `src/domain/matrix.ts` — category matrix, month planner, missed-value report.
-  - Golden tests (hand-computed), property tests (fast-check, 10,000+ cases).
+- **Which Card:** Enter a spend amount (in integer minor units, displayed with `en-IN` grouping), pick a remembered category chip, toggle Offline or Online, and rank eligible cards by net value, float days, pay-by date, utilization shift, split-spend advice, skipped-card reasons, and expandable rule trace, with one-tap spend logging.
+- **Dashboard:** Attention warnings for shared bank limits reaching the 30% soft threshold, category-by-card net value matrix at ₹1,000, ₹5,000, and ₹20,000 ticket sizes, missed-value replay, and monthly budget allocation.
+- **Radar:** 7, 14, and 30-day cash-needed view, customizable statement day (`0–31`) and due value (`0–60`), recurring-bill recommendations, negative refund logging, manual cap check-in baselines, statement gap check, and privacy-safe `.ics` calendar export with `-5d` and `-2d` `VALARM` reminders.
+- **Points:** Conservative, typical, and optimistic valuation modes, redemption advisor with 90-day staleness flags, earn-rate leaderboard per ₹100, and FEFO points ledger entries with 60-day expiry warnings.
+- **Wallet:** Optional 4-digit `last4` only (Luhn-valid 13–19 digit card numbers are rejected), 6-question custom-card wizard, local alert text parser with PAN scrubbing, merchant memory and live rule tester, privacy mode toggle, auto-lock (5 minutes idle or 30 seconds in a hidden tab), encrypted `.ccvault` export/import, `CCV1` recovery/passphrase re-wrap panel, three-way catalog merge and devaluation replay, and sanitized rule-pack export preview.
 
-## Documented semantic decisions
+## How It Works
 
-1. **Cycle boundary.** A purchase belongs to the first cycle whose statement
-   date is *on or after* the purchase date (spec wording), so a purchase on the
-   statement day bills in the cycle ending that day.
-2. **Stacking.** The base component is the lowest-priority `replace_base` rule.
-   `add_to_base` rules stack on top of it and earn on the **full amount**;
-   `exclusive` replaces everything; `max_of` keeps whichever of base vs the
-   rule is worth more.
-3. **Cap straddle with `add_to_base`.** The base component already earns on the
-   full amount, so the straddle branch only adds the bonus portion up to the
-   cap — no double-counting. With `replace_base` (the capped rule *is* the
-   base), `after_cap: "base"` has no separate fallback rate and earns nothing
-   beyond the cap.
-4. **Fees apply to every matched rule**, including `earn: "none"` rules
-   (surcharges on excluded categories, e.g. fuel) and rules overridden by
-   stacking. Tax is charged on the fee actually charged (after waiver).
-5. **Split planner.** Value per card is probed at cap boundaries to build
-   segments; marginal rates are compared with exact BigInt cross-multiplication
-   (no float in money math). Waiver-band edges are tested as explicit split
-   candidates because they break concavity. A split is only returned when its
-   gain beats `minSplitGainMinor` (default ₹20).
-6. **Cap baselines.** A manual cap check-in is authoritative on its date;
-   logged spends replay through the engine and `max()` keeps usage from being
-   under-reported.
-7. **Utilization penalty.** Zero below the soft threshold, linear to the hard
-   threshold, magnitude `utilPenaltyBps` of the purchase amount at the hard
-   threshold (default 50 bps). Cards projected above the hard limit are
-   skipped, never penalized into the ranking.
-8. **Float value.** Rupees only when `opportunityRateBps > 0`; otherwise float
-   is a displayed tie-breaker (spec: it must not silently inflate value).
+- **Pure Domain Layer (`src/domain/`):** Deterministic TypeScript with integer minor-unit money, scaled integer points (`x100`), and `YYYY-MM-DD` dates. Boundary checks (`scripts/lint-boundaries.mjs`) forbid DOM, storage, and network imports inside `src/domain/`.
+- **Encrypted Local Storage (`src/storage/`):** In-memory SQLite WASM inside a Web Worker (`src/storage/worker.ts`) running `SCHEMA_V1` and `SPEC_V2_MIGRATION_SQL`, persisted as numbered Argon2id + AES-256-GCM snapshots in IndexedDB with Web Locks single-writer protection. Private signing keys under `.keys/` are gitignored and never uploaded.
+- **Offline PWA & Release Integrity:** `scripts/build-sw.mjs` syncs all built static assets into `dist/sw.js` and `public/sw.js` with a content hash prefix. Builds ship with `SBOM.json`, `SHA256SUMS.txt`, `SECURITY.md`, Ed25519-signed `release/RELEASE_NOTES.txt`, `release/release-pubkey.spki.b64`, and `release/cardvault-dist.zip`.
 
-## Known simplifications (to revisit in later phases)
-
-- Cap replay in `computeCapState` re-evaluates every logged transaction on
-  every call. Correct and deterministic, but Phase 1's perf gate (20 ms with
-  20,000 transactions) will need an incremental cache before Phase 8.
-- Slab `periodSpendMinor` during replay uses 0 per transaction; the query path
-  passes the true calendar-month spend. Slab + history interaction gets a
-  dedicated golden test in Phase 4.
-- `anniversary_year` period keys are not computed yet (no anniversaryMonth
-  wiring); the period key falls back to a stable placeholder. Phase 4.
-- Offers and milestones score 0 (fields reserved in the types). Phase 6/7.
-- The Playwright network trap requires `npx playwright install chromium` once.
-
-## Commands
+## Local Commands
 
 ```bash
-npm run check      # typecheck + boundaries + tests + leak gate
-npm run typecheck
-npm test
-npm run leak-gate
-npm run boundaries
+npm ci --ignore-scripts
+npm run check
 npm run build
-npx playwright test   # network trap (needs a browser install)
+node scripts/build-sw.mjs
+npx vite preview --port 4177 --strictPort --open
 ```
 
-## Hard rules (from the spec, enforced)
+To run the Playwright E2E suite (including the same-origin GET trap, PAN guardrail, 360 px mobile check, and cold offline reload):
 
-1. No network access except same-origin GET of the app's own files.
-2. Never store or accept a full card number, CVV, expiry, PIN, OTP or password
-   (leak gate + Luhn check).
-3. `src/domain` is pure TypeScript (boundary lint).
-4. Money = integer minor units; points = integers scaled by 100; dates =
-   `YYYY-MM-DD` strings.
-5. Rules are data, validated by schema, interpreted — never executed.
-6. Synthetic fixtures only. No real statements or card details, ever.
+```bash
+npx playwright test tests/e2e/vault-flow.spec.ts tests/e2e/offline-pwa.spec.ts tests/e2e/offline-reload.spec.ts tests/e2e/a11y-smoke.spec.ts
+```
+
+## Automatic GitHub Backup on Future Updates
+
+A local `.git/hooks/post-commit` hook runs `git push origin main` after each commit so future updates sync straight to GitHub.
